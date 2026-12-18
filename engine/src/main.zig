@@ -3,7 +3,7 @@ const Ball = @import("ball.zig").Ball;
 const rules = @import("rules.zig");
 const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32 };
 const Player = struct { x: f32 = 0, z: f32 = 0, home_x: f32 = 0, home_z: f32 = 0 };
-const max_vertices = 4096;
+const max_vertices = 16384;
 const dt: f32 = 1.0 / 60.0;
 var vertices: [max_vertices]Vertex = undefined;
 var count: u32 = 0;
@@ -106,10 +106,77 @@ fn quad(a: Vertex, b: Vertex, c: Vertex, d: Vertex) void {
 fn ground(x1: f32, z1: f32, x2: f32, z2: f32, y: f32, r: f32, g: f32, b: f32) void {
     quad(v(x1, y, z1, r, g, b), v(x2, y, z1, r, g, b), v(x2, y, z2, r, g, b), v(x1, y, z2, r, g, b));
 }
-fn box(x: f32, z: f32, w: f32, h: f32, r: f32, g: f32, b: f32) void {
-    quad(v(x - w, 0, z - w, r, g, b), v(x + w, 0, z - w, r, g, b), v(x + w, h, z - w, r, g, b), v(x - w, h, z - w, r, g, b));
-    quad(v(x + w, 0, z - w, r * 0.8, g * 0.8, b * 0.8), v(x + w, 0, z + w, r * 0.8, g * 0.8, b * 0.8), v(x + w, h, z + w, r * 0.8, g * 0.8, b * 0.8), v(x + w, h, z - w, r * 0.8, g * 0.8, b * 0.8));
-    quad(v(x - w, h, z - w, r, g, b), v(x + w, h, z - w, r, g, b), v(x + w, h, z + w, r, g, b), v(x - w, h, z + w, r, g, b));
+// Small procedural meshes; colours are baked per face, not physically based lighting.
+fn prism(x1: f32, y1: f32, z1: f32, x2: f32, y2: f32, z2: f32, r: f32, g: f32, b: f32) void {
+    quad(v(x1, y1, z1, r * 0.8, g * 0.8, b * 0.8), v(x2, y1, z1, r * 0.8, g * 0.8, b * 0.8), v(x2, y2, z1, r * 0.8, g * 0.8, b * 0.8), v(x1, y2, z1, r * 0.8, g * 0.8, b * 0.8));
+    quad(v(x2, y1, z2, r * 0.9, g * 0.9, b * 0.9), v(x1, y1, z2, r * 0.9, g * 0.9, b * 0.9), v(x1, y2, z2, r * 0.9, g * 0.9, b * 0.9), v(x2, y2, z2, r * 0.9, g * 0.9, b * 0.9));
+    quad(v(x1, y1, z2, r * 0.7, g * 0.7, b * 0.7), v(x1, y1, z1, r * 0.7, g * 0.7, b * 0.7), v(x1, y2, z1, r * 0.7, g * 0.7, b * 0.7), v(x1, y2, z2, r * 0.7, g * 0.7, b * 0.7));
+    quad(v(x2, y1, z1, r * 0.7, g * 0.7, b * 0.7), v(x2, y1, z2, r * 0.7, g * 0.7, b * 0.7), v(x2, y2, z2, r * 0.7, g * 0.7, b * 0.7), v(x2, y2, z1, r * 0.7, g * 0.7, b * 0.7));
+    quad(v(x1, y2, z1, r, g, b), v(x2, y2, z1, r, g, b), v(x2, y2, z2, r, g, b), v(x1, y2, z2, r, g, b));
+}
+fn ring(cx: f32, cz: f32, radius: f32, width: f32, r: f32, g: f32, b: f32) void {
+    for (0..32) |i| {
+        const a: f32 = @as(f32, @floatFromInt(i)) * 2 * std.math.pi / 32;
+        const next: f32 = @as(f32, @floatFromInt(i + 1)) * 2 * std.math.pi / 32;
+        quad(v(cx + @cos(a) * (radius - width), 0.03, cz + @sin(a) * (radius - width), r, g, b), v(cx + @cos(a) * radius, 0.03, cz + @sin(a) * radius, r, g, b), v(cx + @cos(next) * radius, 0.03, cz + @sin(next) * radius, r, g, b), v(cx + @cos(next) * (radius - width), 0.03, cz + @sin(next) * (radius - width), r, g, b));
+    }
+}
+fn figure(p: Player, i: usize) void {
+    const x = p.x;
+    const z = p.z;
+    const r: f32 = if (i < 11) 0.12 else 0.83;
+    const g: f32 = if (i < 11) 0.38 else 0.17;
+    const b: f32 = if (i < 11) 0.85 else 0.12;
+    // Separate body parts make the figures recognisable, but are not rigged animation.
+    prism(x - 0.30, 0.84, z - 0.16, x + 0.30, 1.42, z + 0.16, r, g, b);
+    prism(x - 0.28, 0.63, z - 0.15, x + 0.28, 0.85, z + 0.15, 0.10, 0.12, 0.15);
+    prism(x - 0.26, 0.08, z - 0.11, x - 0.06, 0.64, z + 0.11, 0.82, 0.84, 0.78);
+    prism(x + 0.06, 0.08, z - 0.11, x + 0.26, 0.64, z + 0.11, 0.82, 0.84, 0.78);
+    prism(x - 0.48, 0.92, z - 0.12, x - 0.30, 1.35, z + 0.12, r, g, b);
+    prism(x + 0.30, 0.92, z - 0.12, x + 0.48, 1.35, z + 0.12, r, g, b);
+    prism(x - 0.15, 1.43, z - 0.14, x + 0.15, 1.73, z + 0.14, 0.76, 0.54, 0.39);
+}
+fn ball_mesh(x: f32, y: f32, z: f32) void {
+    const r: f32 = 0.28;
+    const top = v(x, y + r, z, 1, 1, 0.96);
+    const bottom = v(x, y - r, z, 0.56, 0.58, 0.55);
+    const a = v(x - r, y, z, 0.85, 0.86, 0.82);
+    const b = v(x, y, z - r, 0.72, 0.74, 0.71);
+    const c = v(x + r, y, z, 0.9, 0.91, 0.86);
+    const d = v(x, y, z + r, 0.78, 0.8, 0.76);
+    triangle(top, a, b);
+    triangle(top, b, c);
+    triangle(top, c, d);
+    triangle(top, d, a);
+    triangle(bottom, b, a);
+    triangle(bottom, c, b);
+    triangle(bottom, d, c);
+    triangle(bottom, a, d);
+}
+fn stadium() void {
+    // Tiered stands and boards are deliberately low-detail procedural geometry.
+    for ([_]f32{ -1, 1 }) |side| {
+        for (0..3) |tier| {
+            const t: f32 = @floatFromInt(tier);
+            const x = side * (39 + t * 2.4);
+            prism(@min(x, x + side * 2.2), t * 1.0, -54, @max(x, x + side * 2.2), t * 1.0 + 0.8, 54, 0.23 + t * 0.035, 0.27 + t * 0.035, 0.27 + t * 0.035);
+        }
+        const x = side * 37;
+        prism(@min(x, x + side * 0.25), 0, -48, @max(x, x + side * 0.25), 1.05, 48, 0.08, 0.19, 0.18);
+        const z = side * 52.5;
+        for ([_]f32{ -3.66, 3.66 }) |px| prism(px - 0.08, 0, z - 0.08, px + 0.08, 2.44, z + 0.08, 0.94, 0.94, 0.90);
+        prism(-3.74, 2.36, z - 0.08, 3.74, 2.52, z + 0.08, 0.94, 0.94, 0.90);
+        // Back of goal and sparse net strands.
+        const back = z + side * 2.0;
+        for (0..9) |i| {
+            const xnet: f32 = -3.66 + @as(f32, @floatFromInt(i)) * 7.32 / 8;
+            prism(xnet - 0.025, 0, back - 0.025, xnet + 0.025, 2.35, back + 0.025, 0.52, 0.57, 0.54);
+        }
+        for (0..4) |i| {
+            const y: f32 = 0.3 + @as(f32, @floatFromInt(i)) * 0.65;
+            prism(-3.66, y, back - 0.025, 3.66, y + 0.035, back + 0.025, 0.52, 0.57, 0.54);
+        }
+    }
 }
 fn scene() void {
     count = 0;
@@ -129,12 +196,17 @@ fn scene() void {
         ground(-3.66, z - 0.15, 3.66, z + 0.15, 0.04, 0.95, 0.95, 0.95);
         ground(-20.16, side * 36, 20.16, side * 36 + 0.2, 0.02, 0.85, 0.9, 0.8);
     }
-    for (players, 0..) |p, i| {
-        if (i == selected) ground(p.x - 1.5, p.z - 1.5, p.x + 1.5, p.z + 1.5, 0.03, 0.95, 0.8, 0.15);
-        if (i < 11) box(p.x, p.z, 0.75, 2.3, 0.18, 0.48, 0.95) else box(p.x, p.z, 0.75, 2.3, 0.96, 0.35, 0.22);
+    ring(0, 0, 9.15, 0.18, 0.85, 0.9, 0.8);
+    ground(-0.22, -0.22, 0.22, 0.22, 0.04, 0.9, 0.92, 0.85);
+    for ([_]f32{ -1, 1 }) |side| {
+        for ([_]f32{ -20.16, 20.16 }) |x| ground(x - 0.1, @min(side * 36, side * 52.5), x + 0.1, @max(side * 36, side * 52.5), 0.03, 0.85, 0.9, 0.8);
     }
-    const h = ball.position.y;
-    quad(v(ball.position.x - 0.45, h, ball.position.z, 0.96, 0.96, 0.86), v(ball.position.x + 0.45, h, ball.position.z, 0.96, 0.96, 0.86), v(ball.position.x + 0.45, h + 0.9, ball.position.z, 0.96, 0.96, 0.86), v(ball.position.x - 0.45, h + 0.9, ball.position.z, 0.96, 0.96, 0.86));
+    stadium();
+    for (players, 0..) |p, i| {
+        if (i == selected) ring(p.x, p.z, 1.0, 0.14, 0.95, 0.8, 0.15);
+        figure(p, i);
+    }
+    ball_mesh(ball.position.x, @max(0.28, ball.position.y), ball.position.z);
 }
 export fn engine_reset() void {
     ticks = 0;

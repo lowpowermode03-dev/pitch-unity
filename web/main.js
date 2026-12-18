@@ -28,7 +28,7 @@ async function createRenderer(engine) {
   const errors = info.messages.filter(message => message.type === 'error');
   if (errors.length) throw new Error(`WGSL compilation failed: ${errors.map(e => e.message).join('; ')}`);
   const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
-  const buffer = device.createBuffer({ size: 4096 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const buffer = device.createBuffer({ size: 16384 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   let depth, width = 0, height = 0;
   return () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -36,7 +36,7 @@ async function createRenderer(engine) {
     const h = Math.max(1, Math.min(device.limits.maxTextureDimension2D, Math.round(canvas.clientHeight * dpr)));
     if (w !== width || h !== height) { width = canvas.width = w; height = canvas.height = h; depth?.destroy(); depth = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT }); }
     const count = engine.engine_vertex_count(), stride = engine.engine_vertex_stride();
-    if (stride !== 24 || count > 4096) throw new Error('Invalid engine vertex buffer.');
+    if (stride !== 24 || count > 16384) throw new Error('Invalid engine vertex buffer.');
     device.queue.writeBuffer(buffer, 0, engine.memory.buffer, engine.engine_vertices_ptr(), count * stride);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0.025, g: 0.07, b: 0.05, a: 1 }, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });

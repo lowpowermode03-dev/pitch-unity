@@ -7,7 +7,7 @@ const { instance } = await WebAssembly.instantiate(await readFile('dist/engine.w
 const e = instance.exports;
 assert.equal(e.engine_api_version(), 2); e.engine_reset();
 assert.equal(e.engine_ticks(), 0); assert.equal(e.engine_vertex_stride(), 24);
-assert.ok(e.engine_vertex_count() > 0 && e.engine_vertex_count() <= 4096);
+assert.ok(e.engine_vertex_count() > 0 && e.engine_vertex_count() <= 16384);
 const snapshot = () => Array.from(new Float32Array(e.memory.buffer, e.engine_vertices_ptr(), e.engine_vertex_count() * 6));
 const initial = snapshot(); e.engine_input(1, 0, 0); for (let i = 0; i < 60; i++) e.engine_step(); assert.equal(e.engine_ticks(), 60); assert.notDeepEqual(snapshot(), initial); assert.equal(e.engine_home_score(), 0); assert.equal(e.engine_away_score(), 0);
 e.engine_reset(); assert.deepEqual(snapshot(), initial);

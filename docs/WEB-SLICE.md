@@ -19,7 +19,7 @@ shows the controlled player; approach the ball to take possession. Space/P passe
 X/K shoots; the on-screen buttons offer touch input. Restart resets the match.
 The simplified prototype has no fouls, offsides, substitutions, realistic keeper
 saves, animation or Unity-equivalent tactics. Throw-ins, corners and goal kicks
-use a simplified automatic restart, not the original set-piece mechanics. Graphics are simple blocks, not finished assets.
+use a simplified automatic restart, not the original set-piece mechanics. The scene now has procedural multi-part figures, pitch markings, goal frames, net strands and tiered stands, but remains low-detail geometry with baked face colours—not realistic player assets, animation, PBR or dynamic shadows.
 
 Vercel builds `dist`, serves WASM with the appropriate MIME type, and revalidates
 unversioned assets. No server-side simulation or SPA routing is needed. Deployment
@@ -38,7 +38,7 @@ pass (bit 0) / shoot (bit 1); actions are consumed on the next step.
 goal, 3/4 home/away throw, 5/6 home/away corner, 7/8 home/away goal kick);
 `engine_restart_ticks()` returns the ticks remaining before an automatic restart.
 `engine_vertices_ptr()` returns a byte offset, `engine_vertex_count()` the
-triangle-list count (maximum 4096), and `engine_vertex_stride()` 24 bytes. A
+triangle-list count (maximum 16384), and `engine_vertex_stride()` 24 bytes. A
 vertex is six f32 values: x, y, z in metres, linear RGB. Engine-owned vertex data
 is valid until the next step/reset; reacquire the pointer and memory buffer after
 calls. The bridge copies the active range into a reusable GPU buffer. The host
@@ -50,7 +50,7 @@ pause; this is not a network lockstep policy. The shader is not PBR.
 - `npm test`: Zig tests cover movement/reset, goals, pass/shoot, full time,
   out-of-play decisions, automatic restart and ball settle/bounce/spin/post
   scenarios adapted from the C# tests. WASM compiled and Node tested the ABI,
-  movement and reset. C#-to-Zig differential testing has not been performed.
+  movement and reset. Procedural geometry is bounded by a fixed vertex buffer. C#-to-Zig differential testing has not been performed.
 - `node --check web/main.js`: passed.
 - Original C# tests: not run; no .NET SDK/runtime available.
 - Browser WebGPU initialization, WGSL compilation, rendering, input and actual
