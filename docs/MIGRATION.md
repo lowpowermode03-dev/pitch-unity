@@ -1,0 +1,50 @@
+# Unity → Zig/WebGPU migration map
+
+Audit of the tracked repository, 2026-12-18. This is a staged rewrite, not a C#
+to Zig conversion. The Unity app and its tests remain intact. The web slice does
+**not** yet implement the match systems listed below. Preserve behaviour through
+fixtures and differential tests against the C# core, not assumptions based on
+this table. In particular, distinguish intended rules from the existing
+approximations and document any deliberate changes.
+
+| Existing system | Existing implementation | Zig / browser target and behaviour to preserve | Replacement and validation |
+| --- | --- | --- | --- |
+| Match lifecycle, 11v11 | `Core/MatchEngine.cs`, `TeamState`, `PitchSpec.cs`; 60 Hz, phases, clock, events, half-time, goals, out-of-play, restarts and substitutions | Fixed-capacity match state, 22 player slots, events, same pitch dimensions and phase transitions | Rewrite state machine and seeded randomness; compare scripted phase/event traces and clock against C# tests, including substitutions and full match. No match state exists in the slice. |
+| Player movement, fatigue | `PlayerAgent.cs`: steering, acceleration, stamina, state and attributes | Fixed-step player state and steering, stamina/speed behaviour | Rewrite without Unity; compare positions, sprint/fatigue and boundaries over fixed inputs; add collision and animation sync tests. |
+| Ball | `BallPhysics.cs`: gravity, drag, Magnus spin, bounce, rolling resistance and goal frame checks | Reimplement constants and integration in Zig | Compare trajectories, settling, bounce, spin and frame collision against reference fixtures. Check crossbar logic independently rather than assuming the existing approximation is correct. Not yet ported. |
+| Team tactics and AI | `TeamAI.cs`, formations and team setup in `PlayerAgent.cs`/`MatchEngine.cs`: 4-4-2, 4-3-3, 3-5-2, pressing, marking, support, pass choices and off-ball runs | Port formation anchors, team shape, roles, shared actions and seeded decisions | Reimplement and compare seeded decision and formation traces; test coverage, pass/shoot decisions and offside-aware movement. Adaptive tactics remain new work. |
+| Goalkeepers | `TeamAI.cs` goalkeeper positioning; `MatchEngine.cs` save, claim and distribution | Port line positioning, saves and distribution | Scenario tests for shots, claims and release; no Zig keeper yet. |
+| Rules | `Referee.cs` tackle/card and approximate offside; `MatchEngine.cs` fouls, set pieces and event handling | Preserve current decisions initially; port all restart types | Golden tests for tackles, cards, offside-at-pass, penalty areas and restart placement; improve approximation separately. |
+| Controls | `ControlModel.cs` and `Game/TouchControlsUI.cs`: stick, sprint, charge, pass, through, lob, shoot and tackle | Zig consumes explicit input commands; JS translates keyboard/touch | Rebuild browser input and accessible controls; replay input traces at 60 Hz; no controls in slice. |
+| Rendering and stadium | Unity `MatchView.cs`, `StadiumView.cs`, URP shaders and generated geometry/textures | Zig supplies scene data; isolated browser WebGPU bridge and WGSL replace Unity/URP | Current slice only draws a basic pitch and calibration marker; PBR, shadows, grass, stadium and streaming all require implementation and GPU validation. |
+| Animation | `MatchView.cs` procedural player visuals and states | Animation state, blend, IK and ball-contact sync in a new system | New assets/rigging or procedural approach; verify foot locking, transitions and contacts visually; no player animation yet. |
+| Crowd, audio, broadcast | `CrowdRenderer.cs`, `AudioDirector.cs`, `BroadcastCamera.cs`, `ReplayDirector.cs`, `IntroDirector.cs`, `TrophyIntroView.cs` and `ReplayBuffer` in `Referee.cs` | Migrate event-driven presentation, camera decisions and replay semantics | Replace Unity rendering/audio and snapshot storage; test event-to-camera selection and replay round trips. Crowd LOD, richer reactions and cinematics are new work. |
+| Quality and UI | `ControlModel.cs` quality model; `QualityDirector.cs`, `BroadcastHUD.cs`, `GameBootstrap.cs` | Browser capability detection, settings and instrumentation | Replace Unity UI/scaling and measure real GPU/frame timing; test device loss and low capability paths. Slice only detects basic WebGPU support. |
+| Build and tests | `build/export.sh`, Unity editor tools, `tests/CoreTests`, edit-mode tests, CI | Separate pinned Zig/WASM build, WGSL, Vercel static output and test suite | Retain Android build; cross-run C# and Zig fixtures, WASM ABI tests, WebGPU browser integration and mobile device tests. |
+
+## Provenance and permission gate
+
+`README.md` and `tools/asset_generator.py` state that project code, procedural
+textures and artwork are original and not extracted. The tracked assets are C#,
+Unity shader source, settings, generated placeholders, the texture generator,
+and a checked-in debug keystore; no third-party model/texture library was found
+in the tracked tree. Unity/URP and other packages in `Packages/manifest.json` are
+external dependencies with their own terms. These statements are not an
+independent rights audit. **There is no LICENSE or explicit redistribution grant
+in this checkout.** Obtain permission from the rights holders before publishing,
+distributing derivatives or reusing assets outside the authorized project.
+The new slice uses generated geometry and no Unity assets; this does not resolve
+the repository's licensing status. Do not deploy publicly until permission is
+confirmed. The Vercel configuration is preparation, not a deployment.
+
+## Milestone status
+
+1. **In progress:** Zig→WASM build and host ABI tested; WebGPU/WGSL scene implemented, but actual browser/GPU execution is not verified in this environment. Marker is a calibration object, not a player. No claim of completion.
+2. **Not started:** 22 players and ball physics (only simplified pitch geometry exists).
+3. **Not started:** playable match, actions, AI, scoring and clock.
+4. **Not started:** player animation, full tactics, stadium, lighting and crowd.
+5. **Not started:** broadcast, replay, weather and performance work.
+
+No AAA visual fidelity, mobile performance, or full determinism across platforms
+has been demonstrated. Later milestones require their own build, tests and
+real-browser/device evidence before being marked complete.

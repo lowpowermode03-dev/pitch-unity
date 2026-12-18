@@ -171,3 +171,12 @@ docs/                    screenshots and notes
 All code and generated assets are original, produced in this repository. No club names,
 badges, kits, player likenesses or extracted models from any existing game.
 "Matchday Eleven" is not an existing franchise name.
+
+## Browser engine migration (early vertical slice)
+
+A separate Zig 0.13.0 → WebAssembly / WebGPU experiment is available. It is
+not yet a playable match and does not replace the Unity project. See
+[web slice setup and results](docs/WEB-SLICE.md) and the
+[migration map and licensing gate](docs/MIGRATION.md). No public deployment or
+redistribution should occur until the repository's missing license grant is
+resolved.

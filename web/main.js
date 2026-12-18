@@ -1,0 +1,60 @@
+// Browser integration and the isolated WebGPU bridge. Simulation data comes from WASM.
+const status = document.querySelector('#status');
+const errorPanel = document.querySelector('#error');
+const canvas = document.querySelector('#scene');
+function fail(message) { status.textContent = 'Unable to start'; errorPanel.hidden = false; errorPanel.textContent = message; }
+async function loadEngine() {
+  const response = await fetch('./engine.wasm');
+  if (!response.ok) throw new Error(`Engine download failed (${response.status}).`);
+  // arrayBuffer also works on hosts that do not supply application/wasm.
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+  if (instance.exports.engine_api_version() !== 1) throw new Error('Unsupported engine interface version.');
+  return instance.exports;
+}
+async function createRenderer(engine) {
+  if (!navigator.gpu) throw new Error('WebGPU is unavailable. Use a current WebGPU-enabled browser over HTTPS or localhost.');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error('No compatible WebGPU adapter was found.');
+  const device = await adapter.requestDevice();
+  device.lost.then(info => fail(`Graphics device lost: ${info.message || info.reason}. Reload to retry.`));
+  const context = canvas.getContext('webgpu');
+  if (!context) throw new Error('Could not create a WebGPU canvas context.');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format, alphaMode: 'opaque' });
+  const shaderResponse = await fetch('./scene.wgsl');
+  if (!shaderResponse.ok) throw new Error(`Shader download failed (${shaderResponse.status}).`);
+  const shader = device.createShaderModule({ code: await shaderResponse.text() });
+  const info = await shader.getCompilationInfo();
+  const errors = info.messages.filter(message => message.type === 'error');
+  if (errors.length) throw new Error(`WGSL compilation failed: ${errors.map(e => e.message).join('; ')}`);
+  const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
+  const buffer = device.createBuffer({ size: 512 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  let depth, width = 0, height = 0;
+  return () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.min(device.limits.maxTextureDimension2D, Math.round(canvas.clientWidth * dpr)));
+    const h = Math.max(1, Math.min(device.limits.maxTextureDimension2D, Math.round(canvas.clientHeight * dpr)));
+    if (w !== width || h !== height) { width = canvas.width = w; height = canvas.height = h; depth?.destroy(); depth = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT }); }
+    const count = engine.engine_vertex_count(), stride = engine.engine_vertex_stride();
+    if (stride !== 24 || count > 512) throw new Error('Invalid engine vertex buffer.');
+    device.queue.writeBuffer(buffer, 0, engine.memory.buffer, engine.engine_vertices_ptr(), count * stride);
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0.025, g: 0.07, b: 0.05, a: 1 }, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+    pass.setPipeline(pipeline); pass.setVertexBuffer(0, buffer); pass.draw(count); pass.end(); device.queue.submit([encoder.finish()]);
+  };
+}
+try {
+  const engine = await loadEngine(); engine.engine_reset();
+  const render = await createRenderer(engine);
+  status.textContent = 'Engine running · calibration scene';
+  let previous, accumulator = 0;
+  function frame(time) {
+    try {
+      if (previous !== undefined) accumulator += Math.min((time - previous) / 1000, 0.1);
+      previous = time;
+      while (accumulator >= 1 / 60) { engine.engine_step(); accumulator -= 1 / 60; }
+      render(); requestAnimationFrame(frame);
+    } catch (error) { fail(error.message); console.error(error); }
+  }
+  requestAnimationFrame(frame);
+} catch (error) { fail(error.message); console.error(error); }
