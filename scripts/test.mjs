@@ -13,5 +13,6 @@ const initial = snapshot(); e.engine_input(1, 0, 0); for (let i = 0; i < 60; i++
 e.engine_reset(); assert.deepEqual(snapshot(), initial);
 e.engine_look(0.5, -4); assert.ok(Math.abs(e.engine_camera_yaw() - 0.5) < 0.0001); assert.ok(Math.abs(e.engine_camera_pitch() + 1.1) < 0.0001);
 assert.ok(Number.isFinite(e.engine_camera_x()) && Number.isFinite(e.engine_camera_z()));
+e.engine_reset(); const startStamina = e.engine_stamina(); e.engine_input(1, 0, 4); for(let i = 0; i < 600; i++) e.engine_step(); assert.ok(e.engine_stamina() < startStamina); const tired = e.engine_stamina(); e.engine_input(0, 0, 0); for(let i = 0; i < 600; i++) e.engine_step(); assert.ok(e.engine_stamina() > tired);
 assert.ok((await readFile('dist/nipplejs.js')).length > 0); assert.ok((await readFile('dist/nipplejs-LICENSE.txt')).length > 0);
 console.log('WASM interface and deterministic reset: passed');

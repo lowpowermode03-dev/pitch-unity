@@ -15,10 +15,9 @@ compiler package is Zig **0.13.0 for Linux x86-64**; other platforms need the
 same compiler and an adapted path in the scripts.
 
 The camera is attached to one blue player in first person. Move with WASD or
-arrow keys; click the field for mouse look (Escape releases pointer lock). Space/P
-passes and X/K shoots in the facing direction. On touch-capable devices, drag in
+arrow keys; click the field for mouse look (Escape releases pointer lock). Hold Shift to sprint. Space/P passes and X/K shoots in the facing direction. On touch-capable devices, drag in
 the lower-left area to create the nipple.js joystick, drag elsewhere to look and
-use the on-screen pass/shoot buttons. Hybrid devices retain mouse and keyboard
+use the on-screen sprint, pass and shoot buttons. Hybrid devices retain mouse and keyboard
 while touch controls are available. All UI is overlaid on the game viewport.
 
 The prototype has basic body separation and swept ball-vs-player collisions; these
@@ -40,10 +39,10 @@ assets need versioned storage rather than being committed to Git.
 `wasm32-freestanding`, no imports, exported linear `memory`; little-endian.
 `engine_api_version() -> u32` returns 3. `engine_reset()` resets the match;
 `engine_input(x: f32, z: f32, buttons: u32)` sets movement in [-1,1] and queues
-pass (bit 0) / shoot (bit 1); actions are consumed on the next step.
+pass (bit 0) / shoot (bit 1) actions and a held sprint flag (bit 2); actions are consumed on the next step, while the sprint flag remains until the next input call.
 `engine_look(yaw, pitch)` sets view angles in radians; the pitch is clamped.
 `engine_camera_x()`, `engine_camera_z()`, `engine_camera_yaw()` and
-`engine_camera_pitch()` return the camera state as f32. Movement input is
+`engine_camera_pitch()` return the camera state as f32; `engine_stamina()` returns the controlled player’s stamina from 0 to 100. Movement input is
 relative to camera heading. `engine_step()` advances one 1/60-second tick, up to 180 seconds;
 `engine_ticks()`, `engine_home_score()` and `engine_away_score()` return u32.
 `engine_event()` returns the last goal/out decision (0 none, 1 home goal, 2 away
@@ -60,12 +59,14 @@ pause; this is not a network lockstep policy. The shader uses a perspective came
 ## Results recorded 2026-12-18
 
 - `npm test`: Zig tests cover movement/reset, goals, pass/shoot, full time,
-  out-of-play decisions, automatic restart, camera bounds, collision scenarios, and ball settle/bounce/spin/post
+  out-of-play decisions, automatic restart, camera bounds, collision scenarios, stamina and movement, and ball settle/bounce/spin/post
   scenarios adapted from the C# tests. WASM compiled and Node tested the ABI,
   movement, reset and camera exports. Procedural geometry is bounded by a fixed vertex buffer. C#-to-Zig differential testing has not been performed.
 - `node --check web/main.js`: passed. nipple.js 0.10.2 is pinned; its MIT license is copied to the build output.
 - Original C# tests: not run; no .NET SDK/runtime available.
 - Browser WebGPU initialization, WGSL compilation, rendering, input and actual
-  playability have **not been verified** in a browser/GPU in this environment.
+  playability have **not been verified**. A headless Chromium attempt failed to
+  launch because this environment lacks `libnspr4.so`, `libnss3.so` and
+  `libnssutil3.so`.
   Mobile, Vercel deployment and performance are also unverified. Test on real
   browsers/devices before considering the milestone complete.

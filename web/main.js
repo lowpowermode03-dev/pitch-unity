@@ -49,10 +49,10 @@ async function createRenderer(engine) {
 try {
   const engine = await loadEngine(); engine.engine_reset();
   const render = await createRenderer(engine);
-  const score = document.querySelector('#score'), clock = document.querySelector('#clock');
+  const score = document.querySelector('#score'), clock = document.querySelector('#clock'), stamina = document.querySelector('#stamina');
   const keys = new Set();
   const touchControls = document.querySelector('#touch-controls');
-  let pending = 0, stickX = 0, stickZ = 0, yaw = 0, pitch = -0.28, touchPointer = null, lastX = 0, lastY = 0;
+  let pending = 0, stickX = 0, stickZ = 0, yaw = 0, pitch = -0.28, touchPointer = null, lastX = 0, lastY = 0, sprintTouch = false;
   const mapping = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
   // Capability detection rather than a mobile/desktop UA guess: hybrids retain both inputs.
   function enableTouch() { touchControls.hidden = false; }
@@ -65,12 +65,12 @@ try {
   window.addEventListener('keydown', event => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (mapping[key] || key === ' ' || key === 'p' || key === 'x' || key === 'k') event.preventDefault();
-    if (mapping[key]) keys.add(key);
+    if (mapping[key] || key === 'Shift') keys.add(key);
     if (!event.repeat && (key === ' ' || key === 'p')) pending |= 1;
     if (!event.repeat && (key === 'x' || key === 'k')) pending |= 2;
   });
   window.addEventListener('keyup', event => keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
-  window.addEventListener('blur', () => { keys.clear(); stickX = 0; stickZ = 0; });
+  window.addEventListener('blur', () => { keys.clear(); stickX = 0; stickZ = 0; sprintTouch = false; });
   canvas.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse') { if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.(); }
     else if (event.pointerType === 'touch' && touchPointer === null) { touchPointer = event.pointerId; lastX = event.clientX; lastY = event.clientY; canvas.setPointerCapture(event.pointerId); }
@@ -78,15 +78,18 @@ try {
   window.addEventListener('mousemove', event => { if (document.pointerLockElement === canvas) { yaw += event.movementX * 0.003; pitch = Math.max(-1.1, Math.min(0.8, pitch - event.movementY * 0.003)); } });
   canvas.addEventListener('pointermove', event => { if (event.pointerId === touchPointer) { yaw += (event.clientX - lastX) * 0.005; pitch = Math.max(-1.1, Math.min(0.8, pitch - (event.clientY - lastY) * 0.005)); lastX = event.clientX; lastY = event.clientY; } });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => { if (event.pointerId === touchPointer) touchPointer = null; });
+  const sprintButton = document.querySelector('#sprint');
+  sprintButton.addEventListener('pointerdown', event => { event.preventDefault(); sprintTouch = true; sprintButton.setPointerCapture(event.pointerId); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) sprintButton.addEventListener(type, () => { sprintTouch = false; });
   document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('pointerdown', event => { event.preventDefault(); pending |= Number(button.dataset.action); }));
   document.querySelector('#restart').addEventListener('click', () => { engine.engine_reset(); pending = 0; yaw = 0; pitch = -0.28; });
   function updateInput() {
     const active = direction => [...keys].some(key => mapping[key] === direction);
     const x = Math.max(-1, Math.min(1, Number(active('right')) - Number(active('left')) + stickX));
     const z = Math.max(-1, Math.min(1, Number(active('up')) - Number(active('down')) + stickZ));
-    engine.engine_look(yaw, pitch); engine.engine_input(x, z, pending); pending = 0;
+    engine.engine_look(yaw, pitch); engine.engine_input(x, z, pending | ((keys.has('Shift') || sprintTouch) ? 4 : 0)); pending = 0;
   }
-  status.textContent = 'WASD to move · click to look · Space pass · X shoot';
+  status.textContent = 'WASD move · mouse look · Shift sprint · Space pass · X shoot';
   let previous, accumulator = 0;
   function frame(time) {
     try {
@@ -94,10 +97,11 @@ try {
       previous = time;
       while (accumulator >= 1 / 60) { updateInput(); engine.engine_step(); accumulator -= 1 / 60; }
       const seconds = Math.floor(engine.engine_ticks() / 60);
+      stamina.style.width = `${Math.max(0, Math.min(100, engine.engine_stamina()))}%`;
       score.textContent = `${engine.engine_home_score()} — ${engine.engine_away_score()}`;
       clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')} / 03:00`;
       const labels = ['', 'Blue goal', 'Red goal', 'Blue throw-in', 'Red throw-in', 'Blue corner', 'Red corner', 'Blue goal kick', 'Red goal kick'];
-      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD to move · click to look · Space pass · X shoot' : 'Drag to look · use the stick to move');
+      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD move · mouse look · Shift sprint · Space pass · X shoot' : 'Drag to look · use the stick to move');
       render(); requestAnimationFrame(frame);
     } catch (error) { fail(error.message); console.error(error); }
   }

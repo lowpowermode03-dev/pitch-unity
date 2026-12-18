@@ -1,9 +1,9 @@
 const std = @import("std");
 const Ball = @import("ball.zig").Ball;
 const collision = @import("collision.zig");
+const Player = @import("movement.zig").Player;
 const rules = @import("rules.zig");
 const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32 };
-const Player = struct { x: f32 = 0, z: f32 = 0, home_x: f32 = 0, home_z: f32 = 0, stride: f32 = 0, moving: bool = false };
 const max_vertices = 16384;
 const dt: f32 = 1.0 / 60.0;
 var vertices: [max_vertices]Vertex = undefined;
@@ -22,6 +22,7 @@ var selected: u32 = 10;
 var input_x: f32 = 0;
 var input_z: f32 = 0;
 var action: u32 = 0;
+var sprint_held: bool = false;
 var cooldown: u32 = 0;
 var kicker: i32 = -1;
 var camera_yaw: f32 = 0;
@@ -33,10 +34,11 @@ fn length(x: f32, z: f32) f32 {
 fn clamp(x: f32, lo: f32, hi: f32) f32 {
     return @max(lo, @min(hi, x));
 }
-fn setup() void {
+fn setup(fresh: bool) void {
     for (0..22) |i| {
         const side: f32 = if (i < 11) 1 else -1;
-        players[i] = .{ .x = slots[i % 11][0] * side, .z = slots[i % 11][1] * side, .home_x = slots[i % 11][0] * side, .home_z = slots[i % 11][1] * side };
+        const stamina: f32 = if (fresh) 100 else @max(55, players[i].stamina);
+        players[i] = .{ .x = slots[i % 11][0] * side, .z = slots[i % 11][1] * side, .home_x = slots[i % 11][0] * side, .home_z = slots[i % 11][1] * side, .stamina = stamina };
     }
     ball.reset(.{ .y = 0.11 });
     carrier = -1;
@@ -57,17 +59,8 @@ fn nearest(start: usize, end: usize) usize {
     }
     return best;
 }
-fn move(i: usize, tx: f32, tz: f32, speed: f32) void {
-    const dx = tx - players[i].x;
-    const dz = tz - players[i].z;
-    const d = length(dx, dz);
-    if (d > 0.01) {
-        const step = @min(d, speed * dt);
-        players[i].stride += step;
-        players[i].moving = step > 0.001;
-        players[i].x = clamp(players[i].x + dx / d * step, -33.5, 33.5);
-        players[i].z = clamp(players[i].z + dz / d * step, -52, 52);
-    }
+fn move(i: usize, tx: f32, tz: f32, sprint: bool) void {
+    players[i].steer(tx, tz, sprint);
 }
 fn kick(dx: f32, dz: f32, speed: f32) void {
     const d = length(dx, dz);
@@ -226,19 +219,24 @@ export fn engine_reset() void {
     camera_yaw = 0;
     camera_pitch = -0.28;
     kicker = -1;
-    setup();
+    sprint_held = false;
+    setup(true);
     scene();
 }
 export fn engine_input(x: f32, z: f32, buttons: u32) void {
     input_x = clamp(x, -1, 1);
     input_z = clamp(z, -1, 1);
-    action |= buttons;
+    action |= buttons & 3;
+    sprint_held = buttons & 4 != 0;
 }
 export fn engine_look(yaw: f32, pitch: f32) void {
     if (std.math.isFinite(yaw) and std.math.isFinite(pitch)) {
         camera_yaw = @mod(yaw + std.math.pi, 2 * std.math.pi) - std.math.pi;
         camera_pitch = clamp(pitch, -1.1, 0.8);
     }
+}
+export fn engine_stamina() f32 {
+    return players[selected].stamina;
 }
 export fn engine_camera_x() f32 {
     return players[selected].x;
@@ -313,6 +311,8 @@ export fn engine_step() void {
             const taker = if (restart_side == .home) nearest(1, 11) else nearest(12, 22);
             players[taker].x = clamp(ball.position.x, -33, 33);
             players[taker].z = clamp(ball.position.z + (if (restart_side == .home) @as(f32, -1.1) else @as(f32, 1.1)), -51, 51);
+            players[taker].vx = 0;
+            players[taker].vz = 0;
             carrier = @intCast(taker);
             last_touch = restart_side;
             cooldown = 45;
@@ -326,22 +326,19 @@ export fn engine_step() void {
     const away_chaser = nearest(12, 22);
     for (0..22) |i| {
         if (i == selected) {
-            const d = length(input_x, input_z);
-            if (d > 0.05) {
-                const wx = input_x * @cos(camera_yaw) + input_z * @sin(camera_yaw);
-                const wz = -input_x * @sin(camera_yaw) + input_z * @cos(camera_yaw);
-                move(i, players[i].x + wx / d * 10, players[i].z + wz / d * 10, 8);
-            }
+            const wx = input_x * @cos(camera_yaw) + input_z * @sin(camera_yaw);
+            const wz = -input_x * @sin(camera_yaw) + input_z * @cos(camera_yaw);
+            players[i].manual(wx, wz, sprint_held);
         } else if (@as(i32, @intCast(i)) == carrier) {
             const dir: f32 = if (i < 11) 1 else -1;
-            move(i, players[i].x * 0.9, dir * 52, 6.4);
+            move(i, players[i].x * 0.9, dir * 52, true);
         } else if ((i == away_chaser or (i == nearest(1, 11) and i != selected)) and carrier != @as(i32, @intCast(i))) {
-            move(i, ball.position.x, ball.position.z, 6.8);
+            move(i, ball.position.x, ball.position.z, true);
         } else if (i % 11 == 0) {
             const goal: f32 = if (i < 11) -49 else 49;
-            move(i, clamp(ball.position.x * 0.35, -3.5, 3.5), goal, 5);
+            move(i, clamp(ball.position.x * 0.35, -3.5, 3.5), goal, false);
         } else {
-            move(i, clamp(players[i].home_x + ball.position.x * 0.22, -30, 30), clamp(players[i].home_z + ball.position.z * 0.28, -48, 48), 4.8);
+            move(i, clamp(players[i].home_x + ball.position.x * 0.22, -30, 30), clamp(players[i].home_z + ball.position.z * 0.28, -48, 48), false);
         }
     }
     resolve_players();
@@ -390,7 +387,7 @@ export fn engine_step() void {
             switch (decision) {
                 .home_goal, .away_goal => {
                     if (decision == .home_goal) home_score += 1 else away_score += 1;
-                    setup();
+                    setup(false);
                 },
                 else => {
                     restart_side = switch (decision) {
@@ -562,4 +559,14 @@ test "fast ball stops at a player along its path" {
     collide_ball();
     try std.testing.expect(ball.position.x < 0);
     try std.testing.expect(ball.velocity.x < 0);
+}
+test "kickoff preserves fatigue and reset restores stamina" {
+    engine_reset();
+    players[10].stamina = 70;
+    players[9].stamina = 25;
+    setup(false);
+    try std.testing.expectEqual(@as(f32, 70), players[10].stamina);
+    try std.testing.expectEqual(@as(f32, 55), players[9].stamina);
+    engine_reset();
+    try std.testing.expectEqual(@as(f32, 100), players[10].stamina);
 }
