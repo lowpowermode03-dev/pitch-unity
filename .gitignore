@@ -37,3 +37,9 @@ Local/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Browser slice build products
+node_modules/
+dist/
+.zig-cache/
+zig-out/
