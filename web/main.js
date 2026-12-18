@@ -81,7 +81,8 @@ try {
       const seconds = Math.floor(engine.engine_ticks() / 60);
       score.textContent = `${engine.engine_home_score()} — ${engine.engine_away_score()}`;
       clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')} / 03:00`;
-      if (seconds >= 180) status.textContent = 'Full time · press Restart to play again';
+      const labels = ['', 'Blue goal', 'Red goal', 'Blue throw-in', 'Red throw-in', 'Blue corner', 'Red corner', 'Blue goal kick', 'Red goal kick'];
+      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : 'Blue team · move to the ball';
       render(); requestAnimationFrame(frame);
     } catch (error) { fail(error.message); console.error(error); }
   }
