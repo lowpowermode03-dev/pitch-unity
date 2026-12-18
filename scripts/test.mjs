@@ -5,10 +5,13 @@ execFileSync('./node_modules/@ryoppippi/zig-linux-x64/zig', ['test', 'engine/src
 execFileSync(process.execPath, ['scripts/build.mjs'], { stdio: 'inherit' });
 const { instance } = await WebAssembly.instantiate(await readFile('dist/engine.wasm'), {});
 const e = instance.exports;
-assert.equal(e.engine_api_version(), 2); e.engine_reset();
+assert.equal(e.engine_api_version(), 3); e.engine_reset();
 assert.equal(e.engine_ticks(), 0); assert.equal(e.engine_vertex_stride(), 24);
 assert.ok(e.engine_vertex_count() > 0 && e.engine_vertex_count() <= 16384);
 const snapshot = () => Array.from(new Float32Array(e.memory.buffer, e.engine_vertices_ptr(), e.engine_vertex_count() * 6));
 const initial = snapshot(); e.engine_input(1, 0, 0); for (let i = 0; i < 60; i++) e.engine_step(); assert.equal(e.engine_ticks(), 60); assert.notDeepEqual(snapshot(), initial); assert.equal(e.engine_home_score(), 0); assert.equal(e.engine_away_score(), 0);
 e.engine_reset(); assert.deepEqual(snapshot(), initial);
+e.engine_look(0.5, -4); assert.ok(Math.abs(e.engine_camera_yaw() - 0.5) < 0.0001); assert.ok(Math.abs(e.engine_camera_pitch() + 1.1) < 0.0001);
+assert.ok(Number.isFinite(e.engine_camera_x()) && Number.isFinite(e.engine_camera_z()));
+assert.ok((await readFile('dist/nipplejs.js')).length > 0); assert.ok((await readFile('dist/nipplejs-LICENSE.txt')).length > 0);
 console.log('WASM interface and deterministic reset: passed');

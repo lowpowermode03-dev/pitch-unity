@@ -1,8 +1,9 @@
 const std = @import("std");
 const Ball = @import("ball.zig").Ball;
+const collision = @import("collision.zig");
 const rules = @import("rules.zig");
 const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32 };
-const Player = struct { x: f32 = 0, z: f32 = 0, home_x: f32 = 0, home_z: f32 = 0 };
+const Player = struct { x: f32 = 0, z: f32 = 0, home_x: f32 = 0, home_z: f32 = 0, stride: f32 = 0, moving: bool = false };
 const max_vertices = 16384;
 const dt: f32 = 1.0 / 60.0;
 var vertices: [max_vertices]Vertex = undefined;
@@ -22,6 +23,9 @@ var input_x: f32 = 0;
 var input_z: f32 = 0;
 var action: u32 = 0;
 var cooldown: u32 = 0;
+var kicker: i32 = -1;
+var camera_yaw: f32 = 0;
+var camera_pitch: f32 = -0.28;
 const slots = [11][2]f32{ .{ 0, -48 }, .{ -23, -33 }, .{ -8, -36 }, .{ 8, -36 }, .{ 23, -33 }, .{ -22, -15 }, .{ -7, -18 }, .{ 7, -18 }, .{ 22, -15 }, .{ -9, -4 }, .{ 9, -4 } };
 fn length(x: f32, z: f32) f32 {
     return @sqrt(x * x + z * z);
@@ -59,6 +63,8 @@ fn move(i: usize, tx: f32, tz: f32, speed: f32) void {
     const d = length(dx, dz);
     if (d > 0.01) {
         const step = @min(d, speed * dt);
+        players[i].stride += step;
+        players[i].moving = step > 0.001;
         players[i].x = clamp(players[i].x + dx / d * step, -33.5, 33.5);
         players[i].z = clamp(players[i].z + dz / d * step, -52, 52);
     }
@@ -66,6 +72,7 @@ fn move(i: usize, tx: f32, tz: f32, speed: f32) void {
 fn kick(dx: f32, dz: f32, speed: f32) void {
     const d = length(dx, dz);
     if (d < 0.001) return;
+    kicker = carrier;
     ball.kick(.{ .x = dx / d * speed, .z = dz / d * speed, .y = if (speed > 25) 1.5 else 0.1 }, .{});
     carrier = -1;
     cooldown = 22;
@@ -127,13 +134,14 @@ fn figure(p: Player, i: usize) void {
     const r: f32 = if (i < 11) 0.12 else 0.83;
     const g: f32 = if (i < 11) 0.38 else 0.17;
     const b: f32 = if (i < 11) 0.85 else 0.12;
-    // Separate body parts make the figures recognisable, but are not rigged animation.
+    // A simple distance-driven gait moves rigid body parts. This is not cloth simulation or a rig.
+    const swing: f32 = if (p.moving) @sin(p.stride * 4.5) * 0.18 else 0;
     prism(x - 0.30, 0.84, z - 0.16, x + 0.30, 1.42, z + 0.16, r, g, b);
     prism(x - 0.28, 0.63, z - 0.15, x + 0.28, 0.85, z + 0.15, 0.10, 0.12, 0.15);
-    prism(x - 0.26, 0.08, z - 0.11, x - 0.06, 0.64, z + 0.11, 0.82, 0.84, 0.78);
-    prism(x + 0.06, 0.08, z - 0.11, x + 0.26, 0.64, z + 0.11, 0.82, 0.84, 0.78);
-    prism(x - 0.48, 0.92, z - 0.12, x - 0.30, 1.35, z + 0.12, r, g, b);
-    prism(x + 0.30, 0.92, z - 0.12, x + 0.48, 1.35, z + 0.12, r, g, b);
+    prism(x - 0.26, 0.08, z - 0.11 + swing, x - 0.06, 0.64, z + 0.11 + swing, 0.82, 0.84, 0.78);
+    prism(x + 0.06, 0.08, z - 0.11 - swing, x + 0.26, 0.64, z + 0.11 - swing, 0.82, 0.84, 0.78);
+    prism(x - 0.48, 0.92, z - 0.12 - swing, x - 0.30, 1.35, z + 0.12 - swing, r, g, b);
+    prism(x + 0.30, 0.92, z - 0.12 + swing, x + 0.48, 1.35, z + 0.12 + swing, r, g, b);
     prism(x - 0.15, 1.43, z - 0.14, x + 0.15, 1.73, z + 0.14, 0.76, 0.54, 0.39);
 }
 fn ball_mesh(x: f32, y: f32, z: f32) void {
@@ -203,8 +211,7 @@ fn scene() void {
     }
     stadium();
     for (players, 0..) |p, i| {
-        if (i == selected) ring(p.x, p.z, 1.0, 0.14, 0.95, 0.8, 0.15);
-        figure(p, i);
+        if (i != selected) figure(p, i);
     }
     ball_mesh(ball.position.x, @max(0.28, ball.position.y), ball.position.z);
 }
@@ -216,6 +223,9 @@ export fn engine_reset() void {
     input_z = 0;
     action = 0;
     match_event = .none;
+    camera_yaw = 0;
+    camera_pitch = -0.28;
+    kicker = -1;
     setup();
     scene();
 }
@@ -223,6 +233,75 @@ export fn engine_input(x: f32, z: f32, buttons: u32) void {
     input_x = clamp(x, -1, 1);
     input_z = clamp(z, -1, 1);
     action |= buttons;
+}
+export fn engine_look(yaw: f32, pitch: f32) void {
+    if (std.math.isFinite(yaw) and std.math.isFinite(pitch)) {
+        camera_yaw = @mod(yaw + std.math.pi, 2 * std.math.pi) - std.math.pi;
+        camera_pitch = clamp(pitch, -1.1, 0.8);
+    }
+}
+export fn engine_camera_x() f32 {
+    return players[selected].x;
+}
+export fn engine_camera_z() f32 {
+    return players[selected].z;
+}
+export fn engine_camera_yaw() f32 {
+    return camera_yaw;
+}
+export fn engine_camera_pitch() f32 {
+    return camera_pitch;
+}
+fn resolve_players() void {
+    for (0..6) |_| for (0..22) |i| for (i + 1..22) |j| {
+        var a = collision.Point{ .x = players[i].x, .z = players[i].z };
+        var b = collision.Point{ .x = players[j].x, .z = players[j].z };
+        collision.separate(&a, &b, 0.34);
+        players[i].x = clamp(a.x, -33.5, 33.5);
+        players[i].z = clamp(a.z, -52, 52);
+        players[j].x = clamp(b.x, -33.5, 33.5);
+        players[j].z = clamp(b.z, -52, 52);
+    };
+}
+fn collide_ball() void {
+    if (@min(ball.previous.y, ball.position.y) > 1.85) return;
+    const start = collision.Point{ .x = ball.previous.x, .z = ball.previous.z };
+    const end = collision.Point{ .x = ball.position.x, .z = ball.position.z };
+    var best: f32 = 2;
+    var hit: ?usize = null;
+    for (players, 0..) |p, i| {
+        if (cooldown > 0 and kicker == @as(i32, @intCast(i))) continue;
+        if (collision.sweep(start, end, .{ .x = p.x, .z = p.z }, 0.45)) |t| {
+            const height = ball.previous.y + (ball.position.y - ball.previous.y) * t;
+            if (height > 1.85) continue;
+            if (t < best) {
+                best = t;
+                hit = i;
+            }
+        }
+    }
+    if (hit) |i| {
+        ball.position.x = start.x + (end.x - start.x) * best;
+        ball.position.z = start.z + (end.z - start.z) * best;
+        var nx = ball.position.x - players[i].x;
+        var nz = ball.position.z - players[i].z;
+        const d = length(nx, nz);
+        if (d < 0.0001) {
+            nx = 1;
+            nz = 0;
+        } else {
+            nx /= d;
+            nz /= d;
+        }
+        ball.position.x = players[i].x + nx * 0.451;
+        ball.position.z = players[i].z + nz * 0.451;
+        const inward = ball.velocity.x * nx + ball.velocity.z * nz;
+        if (inward < 0) {
+            ball.velocity.x -= 1.5 * inward * nx;
+            ball.velocity.z -= 1.5 * inward * nz;
+        }
+        last_touch = if (i < 11) .home else .away;
+    }
 }
 export fn engine_step() void {
     if (ticks >= 60 * 180) return;
@@ -242,12 +321,17 @@ export fn engine_step() void {
         scene();
         return;
     }
-    selected = if (carrier >= 0 and carrier < 11) @intCast(carrier) else @intCast(nearest(1, 11));
+    // Keep the first-person camera attached to the same player.
+    for (&players) |*player| player.moving = false;
     const away_chaser = nearest(12, 22);
     for (0..22) |i| {
         if (i == selected) {
             const d = length(input_x, input_z);
-            if (d > 0.05) move(i, players[i].x + input_x / d * 10, players[i].z + input_z / d * 10, 8);
+            if (d > 0.05) {
+                const wx = input_x * @cos(camera_yaw) + input_z * @sin(camera_yaw);
+                const wz = -input_x * @sin(camera_yaw) + input_z * @cos(camera_yaw);
+                move(i, players[i].x + wx / d * 10, players[i].z + wz / d * 10, 8);
+            }
         } else if (@as(i32, @intCast(i)) == carrier) {
             const dir: f32 = if (i < 11) 1 else -1;
             move(i, players[i].x * 0.9, dir * 52, 6.4);
@@ -260,14 +344,34 @@ export fn engine_step() void {
             move(i, clamp(players[i].home_x + ball.position.x * 0.22, -30, 30), clamp(players[i].home_z + ball.position.z * 0.28, -48, 48), 4.8);
         }
     }
+    resolve_players();
     if (carrier >= 0) {
         const i: usize = @intCast(carrier);
         const dir: f32 = if (i < 11) 1 else -1;
-        ball.position.x = players[i].x;
-        ball.position.z = players[i].z + dir * 1.1;
+        ball.position.x = players[i].x + (if (i == selected) @sin(camera_yaw) * 0.8 else 0);
+        ball.position.z = players[i].z + (if (i == selected) @cos(camera_yaw) * 0.8 else dir * 0.8);
         ball.position.y = 0.11;
         last_touch = if (i < 11) .home else .away;
-        if (i == selected and action & 2 != 0) kick(input_x * 12, if (@abs(input_z) > 0.1) input_z * 25 else 25, 30) else if (i == selected and action & 1 != 0) pass(i) else if (i >= 11 and cooldown == 0) {
+        // A carried ball that meets another player's body is knocked free.
+        for (players, 0..) |p, other| {
+            if (other == i) continue;
+            const dx = ball.position.x - p.x;
+            const dz = ball.position.z - p.z;
+            const d = length(dx, dz);
+            if (d < 0.45) {
+                const nx: f32 = if (d > 0.001) dx / d else 1;
+                const nz: f32 = if (d > 0.001) dz / d else 0;
+                ball.position.x = p.x + nx * 0.451;
+                ball.position.z = p.z + nz * 0.451;
+                ball.kick(.{ .x = nx * 3, .y = 0.2, .z = nz * 3 }, .{});
+                carrier = -1;
+                kicker = @intCast(i);
+                cooldown = 10;
+                last_touch = if (other < 11) .home else .away;
+                break;
+            }
+        }
+        if (carrier >= 0 and i == selected and action & 2 != 0) kick(@sin(camera_yaw), @cos(camera_yaw), 30) else if (carrier >= 0 and i == selected and action & 1 != 0) pass(i) else if (carrier >= 0 and i >= 11 and cooldown == 0) {
             if (ball.position.z < -27) kick(-ball.position.x, -52.5 - ball.position.z, 27) else if (ticks % 150 == 0) pass(i);
         }
         if (carrier >= 0 and cooldown == 0) {
@@ -279,6 +383,7 @@ export fn engine_step() void {
         }
     } else {
         _ = ball.step(dt);
+        collide_ball();
         const decision = rules.classify(ball.previous, ball.position, last_touch);
         if (decision != .none) {
             match_event = decision;
@@ -350,7 +455,7 @@ export fn engine_vertex_stride() u32 {
     return @sizeOf(Vertex);
 }
 export fn engine_api_version() u32 {
-    return 2;
+    return 3;
 }
 test "match state resets and fixed ticks advance" {
     engine_reset();
@@ -421,4 +526,40 @@ test "out of play awards a restart to the opposing side" {
     for (0..78) |_| engine_step();
     try std.testing.expect(carrier >= 11);
     try std.testing.expectEqual(@as(u32, 0), restart_timer);
+}
+
+test "players are separated on contact" {
+    engine_reset();
+    players[1].x = 0;
+    players[1].z = 0;
+    players[2].x = 0.1;
+    players[2].z = 0;
+    resolve_players();
+    try std.testing.expect(length(players[1].x - players[2].x, players[1].z - players[2].z) >= 0.679);
+}
+
+test "camera stays on controlled player and view is bounded" {
+    engine_reset();
+    const original = selected;
+    engine_look(0.5, -4);
+    engine_step();
+    try std.testing.expectEqual(original, selected);
+    try std.testing.expectEqual(@as(f32, -1.1), engine_camera_pitch());
+}
+test "fast ball stops at a player along its path" {
+    engine_reset();
+    for (&players, 0..) |*p, i| {
+        p.x = 20;
+        p.z = @as(f32, @floatFromInt(i)) * 2 - 20;
+    }
+    players[1].x = 0;
+    players[1].z = 0;
+    kicker = -1;
+    cooldown = 0;
+    ball.previous = .{ .x = -2, .y = 0.11 };
+    ball.position = .{ .x = 2, .y = 0.11 };
+    ball.velocity = .{ .x = 30 };
+    collide_ball();
+    try std.testing.expect(ball.position.x < 0);
+    try std.testing.expect(ball.velocity.x < 0);
 }

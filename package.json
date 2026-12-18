@@ -8,5 +8,8 @@
   },
   "devDependencies": {
     "@ryoppippi/zig-linux-x64": "0.13.0"
+  },
+  "dependencies": {
+    "nipplejs": "0.10.2"
   }
 }

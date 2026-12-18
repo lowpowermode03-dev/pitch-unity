@@ -8,7 +8,7 @@ async function loadEngine() {
   if (!response.ok) throw new Error(`Engine download failed (${response.status}).`);
   // arrayBuffer also works on hosts that do not supply application/wasm.
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
-  if (instance.exports.engine_api_version() !== 2) throw new Error('Unsupported engine interface version.');
+  if (instance.exports.engine_api_version() !== 3) throw new Error('Unsupported engine interface version.');
   return instance.exports;
 }
 async function createRenderer(engine) {
@@ -29,6 +29,8 @@ async function createRenderer(engine) {
   if (errors.length) throw new Error(`WGSL compilation failed: ${errors.map(e => e.message).join('; ')}`);
   const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
   const buffer = device.createBuffer({ size: 16384 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const camera = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const cameraGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: camera } }] });
   let depth, width = 0, height = 0;
   return () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -38,18 +40,28 @@ async function createRenderer(engine) {
     const count = engine.engine_vertex_count(), stride = engine.engine_vertex_stride();
     if (stride !== 24 || count > 16384) throw new Error('Invalid engine vertex buffer.');
     device.queue.writeBuffer(buffer, 0, engine.memory.buffer, engine.engine_vertices_ptr(), count * stride);
+    device.queue.writeBuffer(camera, 0, new Float32Array([engine.engine_camera_x(), 1.6, engine.engine_camera_z(), 0, engine.engine_camera_yaw(), engine.engine_camera_pitch(), w / h, 0]));
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0.025, g: 0.07, b: 0.05, a: 1 }, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
-    pass.setPipeline(pipeline); pass.setVertexBuffer(0, buffer); pass.draw(count); pass.end(); device.queue.submit([encoder.finish()]);
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0.27, g: 0.42, b: 0.49, a: 1 }, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+    pass.setPipeline(pipeline); pass.setBindGroup(0, cameraGroup); pass.setVertexBuffer(0, buffer); pass.draw(count); pass.end(); device.queue.submit([encoder.finish()]);
   };
 }
 try {
   const engine = await loadEngine(); engine.engine_reset();
   const render = await createRenderer(engine);
   const score = document.querySelector('#score'), clock = document.querySelector('#clock');
-  const keys = new Set(), directions = new Set();
-  let pending = 0;
+  const keys = new Set();
+  const touchControls = document.querySelector('#touch-controls');
+  let pending = 0, stickX = 0, stickZ = 0, yaw = 0, pitch = -0.28, touchPointer = null, lastX = 0, lastY = 0;
   const mapping = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
+  // Capability detection rather than a mobile/desktop UA guess: hybrids retain both inputs.
+  function enableTouch() { touchControls.hidden = false; }
+  if (navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches) enableTouch();
+  window.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') enableTouch(); }, { capture: true });
+  if (!window.nipplejs) throw new Error('Touch joystick library failed to load.');
+  const joystick = window.nipplejs.create({ zone: document.querySelector('#stick-zone'), mode: 'dynamic', size: 110, color: 'white', restOpacity: 0.55 });
+  joystick.on('move', (_event, data) => { const force = Math.min(1, data.force || 0); stickX = data.vector.x * force; stickZ = data.vector.y * force; });
+  joystick.on('end', () => { stickX = 0; stickZ = 0; });
   window.addEventListener('keydown', event => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (mapping[key] || key === ' ' || key === 'p' || key === 'x' || key === 'k') event.preventDefault();
@@ -58,20 +70,23 @@ try {
     if (!event.repeat && (key === 'x' || key === 'k')) pending |= 2;
   });
   window.addEventListener('keyup', event => keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
-  window.addEventListener('blur', () => { keys.clear(); directions.clear(); });
-  document.querySelectorAll('[data-dir]').forEach(button => {
-    button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); directions.add(button.dataset.dir); });
-    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => directions.delete(button.dataset.dir));
+  window.addEventListener('blur', () => { keys.clear(); stickX = 0; stickZ = 0; });
+  canvas.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') { if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.(); }
+    else if (event.pointerType === 'touch' && touchPointer === null) { touchPointer = event.pointerId; lastX = event.clientX; lastY = event.clientY; canvas.setPointerCapture(event.pointerId); }
   });
+  window.addEventListener('mousemove', event => { if (document.pointerLockElement === canvas) { yaw += event.movementX * 0.003; pitch = Math.max(-1.1, Math.min(0.8, pitch - event.movementY * 0.003)); } });
+  canvas.addEventListener('pointermove', event => { if (event.pointerId === touchPointer) { yaw += (event.clientX - lastX) * 0.005; pitch = Math.max(-1.1, Math.min(0.8, pitch - (event.clientY - lastY) * 0.005)); lastX = event.clientX; lastY = event.clientY; } });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => { if (event.pointerId === touchPointer) touchPointer = null; });
   document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('pointerdown', event => { event.preventDefault(); pending |= Number(button.dataset.action); }));
-  document.querySelector('#restart').addEventListener('click', () => { engine.engine_reset(); pending = 0; });
+  document.querySelector('#restart').addEventListener('click', () => { engine.engine_reset(); pending = 0; yaw = 0; pitch = -0.28; });
   function updateInput() {
-    const active = direction => directions.has(direction) || [...keys].some(key => mapping[key] === direction);
-    const x = Number(active('right')) - Number(active('left'));
-    const z = Number(active('up')) - Number(active('down'));
-    engine.engine_input(x, z, pending); pending = 0;
+    const active = direction => [...keys].some(key => mapping[key] === direction);
+    const x = Math.max(-1, Math.min(1, Number(active('right')) - Number(active('left')) + stickX));
+    const z = Math.max(-1, Math.min(1, Number(active('up')) - Number(active('down')) + stickZ));
+    engine.engine_look(yaw, pitch); engine.engine_input(x, z, pending); pending = 0;
   }
-  status.textContent = 'Blue team · move to the ball';
+  status.textContent = 'WASD to move · click to look · Space pass · X shoot';
   let previous, accumulator = 0;
   function frame(time) {
     try {
@@ -82,7 +97,7 @@ try {
       score.textContent = `${engine.engine_home_score()} — ${engine.engine_away_score()}`;
       clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')} / 03:00`;
       const labels = ['', 'Blue goal', 'Red goal', 'Blue throw-in', 'Red throw-in', 'Blue corner', 'Red corner', 'Blue goal kick', 'Red goal kick'];
-      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : 'Blue team · move to the ball';
+      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD to move · click to look · Space pass · X shoot' : 'Drag to look · use the stick to move');
       render(); requestAnimationFrame(frame);
     } catch (error) { fail(error.message); console.error(error); }
   }
