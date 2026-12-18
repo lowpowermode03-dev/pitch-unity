@@ -17,6 +17,7 @@ var last_touch: ?rules.Side = null;
 var restart_timer: u32 = 0;
 var restart_side: rules.Side = .home;
 var match_event: rules.Decision = .none;
+var celebration_ticks: u32 = 0;
 var carrier: i32 = -1;
 var selected: u32 = 10;
 var input_x: f32 = 0;
@@ -121,6 +122,24 @@ fn ring(cx: f32, cz: f32, radius: f32, width: f32, r: f32, g: f32, b: f32) void 
         quad(v(cx + @cos(a) * (radius - width), 0.03, cz + @sin(a) * (radius - width), r, g, b), v(cx + @cos(a) * radius, 0.03, cz + @sin(a) * radius, r, g, b), v(cx + @cos(next) * radius, 0.03, cz + @sin(next) * radius, r, g, b), v(cx + @cos(next) * (radius - width), 0.03, cz + @sin(next) * (radius - width), r, g, b));
     }
 }
+fn shirt_mark(x: f32, y: f32, z: f32, width: f32, height: f32) void {
+    quad(v(x, y, z, 0.95, 0.95, 0.88), v(x + width, y, z, 0.95, 0.95, 0.88), v(x + width, y + height, z, 0.95, 0.95, 0.88), v(x, y + height, z, 0.95, 0.95, 0.88));
+}
+fn shirt_digit(x: f32, z: f32, n: usize) void {
+    const masks = [10]u8{ 0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111 };
+    const m = masks[n % 10];
+    const y: f32 = 1.02;
+    const w: f32 = 0.10;
+    const h: f32 = 0.17;
+    const t: f32 = 0.018;
+    if (m & 1 != 0) shirt_mark(x, y + h, z, w, t);
+    if (m & 2 != 0) shirt_mark(x + w - t, y + h / 2, z, t, h / 2);
+    if (m & 4 != 0) shirt_mark(x + w - t, y, z, t, h / 2);
+    if (m & 8 != 0) shirt_mark(x, y, z, w, t);
+    if (m & 16 != 0) shirt_mark(x, y, z, t, h / 2);
+    if (m & 32 != 0) shirt_mark(x, y + h / 2, z, t, h / 2);
+    if (m & 64 != 0) shirt_mark(x, y + h / 2, z, w, t);
+}
 fn figure(p: Player, i: usize) void {
     const x = p.x;
     const z = p.z;
@@ -130,6 +149,13 @@ fn figure(p: Player, i: usize) void {
     // A simple distance-driven gait moves rigid body parts. This is not cloth simulation or a rig.
     const swing: f32 = if (p.moving) @sin(p.stride * 4.5) * 0.18 else 0;
     prism(x - 0.30, 0.84, z - 0.16, x + 0.30, 1.42, z + 0.16, r, g, b);
+    // Procedural shirt numbers and a neutral, non-official crest.
+    const number = i % 11 + 1;
+    for ([_]f32{ z - 0.162, z + 0.162 }) |face| {
+        if (number >= 10) shirt_digit(x - 0.115, face, number / 10);
+        shirt_digit(if (number >= 10) x + 0.015 else x - 0.05, face, number % 10);
+        shirt_mark(x - 0.23, 1.29, face, 0.075, 0.075);
+    }
     prism(x - 0.28, 0.63, z - 0.15, x + 0.28, 0.85, z + 0.15, 0.10, 0.12, 0.15);
     prism(x - 0.26, 0.08, z - 0.11 + swing, x - 0.06, 0.64, z + 0.11 + swing, 0.82, 0.84, 0.78);
     prism(x + 0.06, 0.08, z - 0.11 - swing, x + 0.26, 0.64, z + 0.11 - swing, 0.82, 0.84, 0.78);
@@ -165,6 +191,44 @@ fn stadium() void {
             const t: f32 = @floatFromInt(tier);
             const x = side * (39 + t * 2.4);
             prism(@min(x, x + side * 2.2), t * 1.0, -54, @max(x, x + side * 2.2), t * 1.0 + 0.8, 54, 0.23 + t * 0.035, 0.27 + t * 0.035, 0.27 + t * 0.035);
+        }
+        // Crowd billboards on the sideline tiers. Animated waves intensify after goals.
+        for (0..3) |tier| {
+            const t: f32 = @floatFromInt(tier);
+            const x_crowd = side * (39.35 + t * 2.4);
+            const y_base = t + 0.82;
+            for (0..48) |seat| {
+                const z_crowd = -50.0 + @as(f32, @floatFromInt(seat)) * 2.1;
+                const phase = @as(f32, @floatFromInt((seat * 7 + tier * 13) % 29)) * 0.4 + @as(f32, @floatFromInt(ticks % 360)) * 0.045;
+                const lift: f32 = if (celebration_ticks > 0) @max(0, @sin(phase)) * 0.28 else @max(0, @sin(phase)) * 0.025;
+                const r: f32 = if ((seat + tier) % 3 == 0) 0.16 else 0.70;
+                const g: f32 = if ((seat + tier) % 3 == 0) 0.30 else 0.24;
+                const b: f32 = if ((seat + tier) % 3 == 0) 0.62 else 0.16;
+                quad(v(x_crowd, y_base, z_crowd - 0.32, r, g, b), v(x_crowd, y_base, z_crowd + 0.32, r, g, b), v(x_crowd, y_base + 0.75 + lift, z_crowd + 0.32, r, g, b), v(x_crowd, y_base + 0.75 + lift, z_crowd - 0.32, r, g, b));
+                quad(v(x_crowd, y_base + 0.75 + lift, z_crowd - 0.17, 0.70, 0.51, 0.40), v(x_crowd, y_base + 0.75 + lift, z_crowd + 0.17, 0.70, 0.51, 0.40), v(x_crowd, y_base + 1.05 + lift, z_crowd + 0.17, 0.70, 0.51, 0.40), v(x_crowd, y_base + 1.05 + lift, z_crowd - 0.17, 0.70, 0.51, 0.40));
+            }
+        }
+        // Smaller end stands behind each goal, with simplified supporters.
+        for (0..3) |tier| {
+            const t: f32 = @floatFromInt(tier);
+            const z_end = side * (58 + t * 2.1);
+            prism(-35, t * 0.9, @min(z_end, z_end + side * 1.9), 35, t * 0.9 + 0.75, @max(z_end, z_end + side * 1.9), 0.24, 0.28, 0.27);
+            for (0..24) |seat| {
+                const x_end = -33.0 + @as(f32, @floatFromInt(seat)) * 2.85;
+                const phase = @as(f32, @floatFromInt((seat * 11 + tier * 7) % 31)) * 0.4 + @as(f32, @floatFromInt(ticks % 360)) * 0.045;
+                const lift: f32 = if (celebration_ticks > 0) @max(0, @sin(phase)) * 0.25 else 0;
+                const red: f32 = if ((seat + tier) % 2 == 0) 0.68 else 0.16;
+                const blue: f32 = if ((seat + tier) % 2 == 0) 0.15 else 0.60;
+                quad(v(x_end - 0.35, t * 0.9 + 0.78, z_end, red, 0.25, blue), v(x_end + 0.35, t * 0.9 + 0.78, z_end, red, 0.25, blue), v(x_end + 0.35, t * 0.9 + 1.53 + lift, z_end, red, 0.25, blue), v(x_end - 0.35, t * 0.9 + 1.53 + lift, z_end, red, 0.25, blue));
+                quad(v(x_end - 0.17, t * 0.9 + 1.53 + lift, z_end, 0.70, 0.51, 0.40), v(x_end + 0.17, t * 0.9 + 1.53 + lift, z_end, 0.70, 0.51, 0.40), v(x_end + 0.17, t * 0.9 + 1.83 + lift, z_end, 0.70, 0.51, 0.40), v(x_end - 0.17, t * 0.9 + 1.83 + lift, z_end, 0.70, 0.51, 0.40));
+            }
+        }
+        // Stand canopy, supports, and basic floodlights.
+        prism(@min(side * 38, side * 47), 6.6, -54, @max(side * 38, side * 47), 7.0, 54, 0.30, 0.34, 0.33);
+        for ([_]f32{ -46, 0, 46 }) |pz| {
+            const px = side * 46;
+            prism(px - 0.15, 0, pz - 0.15, px + 0.15, 6.6, pz + 0.15, 0.33, 0.36, 0.36);
+            prism(@min(side * 35, side * 37), 7.2, pz - 1, @max(side * 35, side * 37), 7.8, pz + 1, 0.94, 0.91, 0.72);
         }
         const x = side * 37;
         prism(@min(x, x + side * 0.25), 0, -48, @max(x, x + side * 0.25), 1.05, 48, 0.08, 0.19, 0.18);
@@ -220,6 +284,7 @@ export fn engine_reset() void {
     input_z = 0;
     action = 0;
     match_event = .none;
+    celebration_ticks = 0;
     camera_yaw = 0;
     camera_pitch = -0.28;
     kicker = -1;
@@ -308,6 +373,7 @@ fn collide_ball() void {
 export fn engine_step() void {
     if (ticks >= 60 * 180) return;
     ticks += 1;
+    if (celebration_ticks > 0) celebration_ticks -= 1;
     if (cooldown > 0) cooldown -= 1;
     if (restart_timer > 0) {
         restart_timer -= 1;
@@ -392,6 +458,7 @@ export fn engine_step() void {
                 .home_goal, .away_goal => {
                     if (decision == .home_goal) home_score += 1 else away_score += 1;
                     setup(false);
+                    celebration_ticks = 300;
                 },
                 else => {
                     restart_side = switch (decision) {
@@ -433,6 +500,9 @@ export fn engine_step() void {
 }
 export fn engine_ticks() u32 {
     return ticks;
+}
+export fn engine_celebration_ticks() u32 {
+    return celebration_ticks;
 }
 export fn engine_restart_ticks() u32 {
     return restart_timer;
@@ -573,4 +643,18 @@ test "kickoff preserves fatigue and reset restores stamina" {
     try std.testing.expectEqual(@as(f32, 55), players[9].stamina);
     engine_reset();
     try std.testing.expectEqual(@as(f32, 100), players[10].stamina);
+}
+
+test "goal triggers and decays crowd celebration" {
+    engine_reset();
+    ball.position.x = 0;
+    ball.position.z = 52.4;
+    ball.velocity.z = 15;
+    cooldown = 1;
+    engine_step();
+    try std.testing.expectEqual(@as(u32, 300), engine_celebration_ticks());
+    engine_step();
+    try std.testing.expectEqual(@as(u32, 299), engine_celebration_ticks());
+    engine_reset();
+    try std.testing.expectEqual(@as(u32, 0), engine_celebration_ticks());
 }

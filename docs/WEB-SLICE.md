@@ -19,7 +19,8 @@ the geographical team names France and Spain; it is not an official team or
 licensed roster, and the kits and generic faces are not authentic likenesses. Move with WASD or
 arrow keys; click the field for mouse look (Escape releases pointer lock). Hold Shift to sprint. Space/P passes and X/K shoots in the facing direction. On touch-capable devices, drag in
 the lower-left area to create the nipple.js joystick, drag elsewhere to look and
-use the on-screen sprint, pass and shoot buttons. Hybrid devices retain mouse and keyboard
+use the on-screen sprint, pass and shoot buttons. The in-game sound button
+mutes the short goal cheer; browser autoplay policies may require interaction first. Hybrid devices retain mouse and keyboard
 while touch controls are available. All UI is overlaid on the game viewport.
 
 The prototype has basic body separation and swept ball-vs-player collisions; these
@@ -33,7 +34,9 @@ The pitch uses a photographic grass texture and normal map; other geometry uses
 simple vertex colours. Sun-like directional shading, distance fog and a filmic
 curve are always enabled, but these are not PBR, real shadows, bloom or a full
 cinematic post-processing pipeline. There are no realistic player models, hair
-meshes or cloth simulation.
+meshes or cloth simulation. The stadium has low-detail tiered stands, a canopy,
+floodlight geometry and animated crowd billboards; it is not a detailed crowd
+simulation. The figures have procedural numbers and original, unofficial crests.
 
 Vercel builds `dist`, serves WASM with the appropriate MIME type, and revalidates
 unversioned assets. No server-side simulation or SPA routing is needed. Deployment
@@ -53,7 +56,8 @@ relative to camera heading. `engine_step()` advances one 1/60-second tick, up to
 `engine_ticks()`, `engine_home_score()` and `engine_away_score()` return u32.
 `engine_event()` returns the last goal/out decision (0 none, 1 home goal, 2 away
 goal, 3/4 home/away throw, 5/6 home/away corner, 7/8 home/away goal kick);
-`engine_restart_ticks()` returns the ticks remaining before an automatic restart.
+`engine_restart_ticks()` returns the ticks remaining before an automatic restart;
+`engine_celebration_ticks()` returns the remaining goal-reaction ticks.
 `engine_vertices_ptr()` returns a byte offset, `engine_vertex_count()` the
 triangle-list count (maximum 16384), and `engine_vertex_stride()` 28 bytes. A
 vertex is seven f32 values: x, y, z in metres, linear RGB, then a material ID
@@ -91,3 +95,11 @@ blobs are `110f4327c1f3a6321c7044f808e9aafca466f770` and
 `c446fbb613b40b7002d4f7a67ee7244f261e4b1c`; build tests verify SHA-256 hashes.
 This asset license does not resolve the missing license grant for this project.
 No official club badges, real player names or likenesses are included.
+
+`web/assets/crowd-goal.mp3` is a CC0 excerpt of Philipp Feit / itmightgetloud's
+[Millerntor Stadium goal reaction](https://freesound.org/people/itmightgetloud/sounds/829455/).
+The excerpt was taken from [BeVieira07/boleiro-manager](https://github.com/BeVieira07/boleiro-manager),
+commit `a035d7007c3c4d3e26cd2cbd54f78f40b4af8293`, blob
+`ed149f4b976fd1d3131ddd1fcb920f900a127a00`; its source notes identify it as a
+15.0–17.9 second CC0 clip. SHA-256 is checked by the build test. Playback is
+triggered by goals only; it is not continuous crowd ambience.

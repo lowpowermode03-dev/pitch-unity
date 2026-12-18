@@ -26,7 +26,7 @@ approximations and document any deliberate changes.
 `README.md` and `tools/asset_generator.py` state that project code, procedural
 textures and artwork are original and not extracted. The tracked assets are C#,
 Unity shader source, settings, generated placeholders, the texture generator,
-and a checked-in debug keystore; the initial Unity audit found no third-party model/texture library in the tracked tree. The web prototype now includes two CC0 grass maps; see `WEB-SLICE.md` for source and hashes. Unity/URP and other packages in `Packages/manifest.json`, plus nipple.js 0.10.2 (MIT) for the browser joystick, are
+and a checked-in debug keystore; the initial Unity audit found no third-party model/texture library in the tracked tree. The web prototype now includes two CC0 grass maps and a CC0 goal-cheer excerpt; see `WEB-SLICE.md` for source and hashes. Unity/URP and other packages in `Packages/manifest.json`, plus nipple.js 0.10.2 (MIT) for the browser joystick, are
 external dependencies with their own terms. These statements are not an
 independent rights audit. **There is no LICENSE or explicit redistribution grant
 in this checkout.** Obtain permission from the rights holders before publishing,

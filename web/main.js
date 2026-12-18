@@ -67,6 +67,9 @@ try {
   const render = await createRenderer(engine);
   const score = document.querySelector('#score'), clock = document.querySelector('#clock'), stamina = document.querySelector('#stamina');
   const keys = new Set();
+  const crowdCheer = new Audio('./assets/crowd-goal.mp3'); crowdCheer.preload = 'none'; crowdCheer.volume = 0.55;
+  const soundButton = document.querySelector('#sound'); let soundMuted = false, previousGoals = 0;
+  soundButton.addEventListener('click', () => { soundMuted = !soundMuted; crowdCheer.muted = soundMuted; soundButton.textContent = soundMuted ? '×' : '♪'; soundButton.setAttribute('aria-label', soundMuted ? 'Unmute crowd sound' : 'Mute crowd sound'); soundButton.setAttribute('aria-pressed', String(soundMuted)); });
   const touchControls = document.querySelector('#touch-controls');
   let pending = 0, stickX = 0, stickZ = 0, yaw = 0, pitch = -0.28, touchPointer = null, lastX = 0, lastY = 0, sprintTouch = false;
   const mapping = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
@@ -98,7 +101,7 @@ try {
   sprintButton.addEventListener('pointerdown', event => { event.preventDefault(); sprintTouch = true; sprintButton.setPointerCapture(event.pointerId); });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) sprintButton.addEventListener(type, () => { sprintTouch = false; });
   document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('pointerdown', event => { event.preventDefault(); pending |= Number(button.dataset.action); }));
-  document.querySelector('#restart').addEventListener('click', () => { engine.engine_reset(); pending = 0; yaw = 0; pitch = -0.28; });
+  document.querySelector('#restart').addEventListener('click', () => { engine.engine_reset(); pending = 0; yaw = 0; pitch = -0.28; previousGoals = 0; crowdCheer.pause(); crowdCheer.currentTime = 0; });
   function updateInput() {
     const active = direction => [...keys].some(key => mapping[key] === direction);
     const x = Math.max(-1, Math.min(1, Number(active('right')) - Number(active('left')) + stickX));
@@ -114,10 +117,13 @@ try {
       while (accumulator >= 1 / 60) { updateInput(); engine.engine_step(); accumulator -= 1 / 60; }
       const seconds = Math.floor(engine.engine_ticks() / 60);
       stamina.style.width = `${Math.max(0, Math.min(100, engine.engine_stamina()))}%`;
-      score.textContent = `${engine.engine_home_score()} — ${engine.engine_away_score()}`;
+      const home = engine.engine_home_score(), away = engine.engine_away_score(), goals = home + away;
+      if (goals > previousGoals && !soundMuted) { crowdCheer.currentTime = 0; crowdCheer.play().catch(() => {}); }
+      previousGoals = goals;
+      score.textContent = `${home} — ${away}`;
       clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')} / 03:00`;
       const labels = ['', 'France goal', 'Spain goal', 'France throw-in', 'Spain throw-in', 'France corner', 'Spain corner', 'France goal kick', 'Spain goal kick'];
-      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD move · mouse look · Shift sprint · Space pass · X shoot' : 'Drag to look · use the stick to move');
+      status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_celebration_ticks() > 0 ? labels[engine.engine_event()] : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD move · mouse look · Shift sprint · Space pass · X shoot' : 'Drag to look · use the stick to move');
       render(); requestAnimationFrame(frame);
     } catch (error) { fail(error.message); console.error(error); }
   }
