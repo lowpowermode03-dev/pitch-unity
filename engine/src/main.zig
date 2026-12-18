@@ -3,7 +3,7 @@ const Ball = @import("ball.zig").Ball;
 const collision = @import("collision.zig");
 const Player = @import("movement.zig").Player;
 const rules = @import("rules.zig");
-const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32 };
+const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32, material: f32 };
 const max_vertices = 16384;
 const dt: f32 = 1.0 / 60.0;
 var vertices: [max_vertices]Vertex = undefined;
@@ -97,7 +97,7 @@ fn triangle(a: Vertex, b: Vertex, c: Vertex) void {
     count += 3;
 }
 fn v(x: f32, y: f32, z: f32, r: f32, g: f32, b: f32) Vertex {
-    return .{ .x = x, .y = y, .z = z, .r = r, .g = g, .b = b };
+    return .{ .x = x, .y = y, .z = z, .r = r, .g = g, .b = b, .material = if (y == 0 and r == 0.075) 1 else 0 };
 }
 fn quad(a: Vertex, b: Vertex, c: Vertex, d: Vertex) void {
     triangle(a, b, c);
@@ -135,7 +135,11 @@ fn figure(p: Player, i: usize) void {
     prism(x + 0.06, 0.08, z - 0.11 - swing, x + 0.26, 0.64, z + 0.11 - swing, 0.82, 0.84, 0.78);
     prism(x - 0.48, 0.92, z - 0.12 - swing, x - 0.30, 1.35, z + 0.12 - swing, r, g, b);
     prism(x + 0.30, 0.92, z - 0.12 + swing, x + 0.48, 1.35, z + 0.12 + swing, r, g, b);
-    prism(x - 0.15, 1.43, z - 0.14, x + 0.15, 1.73, z + 0.14, 0.76, 0.54, 0.39);
+    // Generic procedural heads, not representations of actual players.
+    const skin: f32 = 0.56 + @as(f32, @floatFromInt(i % 4)) * 0.07;
+    prism(x - 0.15, 1.43, z - 0.14, x + 0.15, 1.73, z + 0.14, skin, skin * 0.70, skin * 0.52);
+    const hair: f32 = if (i % 3 == 0) 0.25 else 0.09;
+    prism(x - 0.16, 1.68, z - 0.15, x + 0.16, 1.79, z + 0.15, hair, hair * 0.72, hair * 0.50);
 }
 fn ball_mesh(x: f32, y: f32, z: f32) void {
     const r: f32 = 0.28;
@@ -452,7 +456,7 @@ export fn engine_vertex_stride() u32 {
     return @sizeOf(Vertex);
 }
 export fn engine_api_version() u32 {
-    return 3;
+    return 4;
 }
 test "match state resets and fixed ticks advance" {
     engine_reset();

@@ -8,7 +8,7 @@ async function loadEngine() {
   if (!response.ok) throw new Error(`Engine download failed (${response.status}).`);
   // arrayBuffer also works on hosts that do not supply application/wasm.
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
-  if (instance.exports.engine_api_version() !== 3) throw new Error('Unsupported engine interface version.');
+  if (instance.exports.engine_api_version() !== 4) throw new Error('Unsupported engine interface version.');
   return instance.exports;
 }
 async function createRenderer(engine) {
@@ -27,10 +27,26 @@ async function createRenderer(engine) {
   const info = await shader.getCompilationInfo();
   const errors = info.messages.filter(message => message.type === 'error');
   if (errors.length) throw new Error(`WGSL compilation failed: ${errors.map(e => e.message).join('; ')}`);
-  const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
-  const buffer = device.createBuffer({ size: 16384 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 28, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32' }] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
+  const buffer = device.createBuffer({ size: 16384 * 28, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const camera = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const cameraGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: camera } }] });
+  async function loadTexture(path, format) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Texture download failed (${response.status}).`);
+    const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+    try {
+      if (bitmap.width > device.limits.maxTextureDimension2D || bitmap.height > device.limits.maxTextureDimension2D) throw new Error('Texture exceeds device limits.');
+      const texture = device.createTexture({ size: [bitmap.width, bitmap.height], format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+      device.queue.copyExternalImageToTexture({ source: bitmap }, { texture }, [bitmap.width, bitmap.height]);
+      return texture;
+    } finally { bitmap.close(); }
+  }
+  const [grass, grassNormal] = await Promise.all([loadTexture('./assets/grass01_c.jpg', 'rgba8unorm-srgb'), loadTexture('./assets/grass01_n.jpg', 'rgba8unorm')]);
+  const sampler = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
+  const cameraGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+    { binding: 0, resource: { buffer: camera } }, { binding: 1, resource: sampler },
+    { binding: 2, resource: grass.createView() }, { binding: 3, resource: grassNormal.createView() }
+  ] });
   let depth, width = 0, height = 0;
   return () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -38,7 +54,7 @@ async function createRenderer(engine) {
     const h = Math.max(1, Math.min(device.limits.maxTextureDimension2D, Math.round(canvas.clientHeight * dpr)));
     if (w !== width || h !== height) { width = canvas.width = w; height = canvas.height = h; depth?.destroy(); depth = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT }); }
     const count = engine.engine_vertex_count(), stride = engine.engine_vertex_stride();
-    if (stride !== 24 || count > 16384) throw new Error('Invalid engine vertex buffer.');
+    if (stride !== 28 || count > 16384) throw new Error('Invalid engine vertex buffer.');
     device.queue.writeBuffer(buffer, 0, engine.memory.buffer, engine.engine_vertices_ptr(), count * stride);
     device.queue.writeBuffer(camera, 0, new Float32Array([engine.engine_camera_x(), 1.6, engine.engine_camera_z(), 0, engine.engine_camera_yaw(), engine.engine_camera_pitch(), w / h, 0]));
     const encoder = device.createCommandEncoder();
@@ -100,7 +116,7 @@ try {
       stamina.style.width = `${Math.max(0, Math.min(100, engine.engine_stamina()))}%`;
       score.textContent = `${engine.engine_home_score()} — ${engine.engine_away_score()}`;
       clock.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')} / 03:00`;
-      const labels = ['', 'Blue goal', 'Red goal', 'Blue throw-in', 'Red throw-in', 'Blue corner', 'Red corner', 'Blue goal kick', 'Red goal kick'];
+      const labels = ['', 'France goal', 'Spain goal', 'France throw-in', 'Spain throw-in', 'France corner', 'Spain corner', 'France goal kick', 'Spain goal kick'];
       status.textContent = seconds >= 180 ? 'Full time · press Restart to play again' : engine.engine_restart_ticks() > 0 ? `${labels[engine.engine_event()]} · restarting` : (touchControls.hidden ? 'WASD move · mouse look · Shift sprint · Space pass · X shoot' : 'Drag to look · use the stick to move');
       render(); requestAnimationFrame(frame);
     } catch (error) { fail(error.message); console.error(error); }

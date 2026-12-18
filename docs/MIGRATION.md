@@ -15,7 +15,7 @@ approximations and document any deliberate changes.
 | Goalkeepers | `TeamAI.cs` goalkeeper positioning; `MatchEngine.cs` save, claim and distribution | Port line positioning, saves and distribution | Scenario tests for shots, claims and release; The prototype has only basic goalkeeper positioning, not saves or claims. |
 | Rules | `Referee.cs` tackle/card and approximate offside; `MatchEngine.cs` fouls, set pieces and event handling | Preserve current decisions initially; port all restart types | Goal/out classification and simplified automatic throw/corner/goal-kick restarts are implemented; fouls, offside and full restarts are not. Golden tests for tackles, cards, offside-at-pass, penalty areas and restart placement; improve approximation separately. |
 | Controls | `ControlModel.cs` and `Game/TouchControlsUI.cs`: stick, sprint, charge, pass, through, lob, shoot and tackle | Zig consumes explicit input commands; JS translates keyboard/touch | Rebuild browser input and accessible controls; replay input traces at 60 Hz; The prototype has keyboard/mouse and nipple.js touch movement, first-person look, pass and shoot only. |
-| Rendering and stadium | Unity `MatchView.cs`, `StadiumView.cs`, URP shaders and generated geometry/textures | Zig supplies scene data; isolated browser WebGPU bridge and WGSL replace Unity/URP | The prototype draws a first-person basic pitch, faceted ball, procedural multi-part players, goals and tiered stands; PBR, shadows, grass, stadium and streaming all require implementation and GPU validation. |
+| Rendering and stadium | Unity `MatchView.cs`, `StadiumView.cs`, URP shaders and generated geometry/textures | Zig supplies scene data; isolated browser WebGPU bridge and WGSL replace Unity/URP | The prototype draws a first-person basic pitch, faceted ball, procedural multi-part players, goals and tiered stands; full PBR, shadows, detailed grass, stadium and streaming all require implementation and GPU validation. Basic grass texture/normal mapping and directional shading are present but unverified in a browser. |
 | Animation | `MatchView.cs` procedural player visuals and states | Animation state, blend, IK and ball-contact sync in a new system | New assets/rigging or procedural approach; verify foot locking, transitions and contacts visually; only a rudimentary rigid-part gait exists; there is no skeletal or cloth animation. |
 | Crowd, audio, broadcast | `CrowdRenderer.cs`, `AudioDirector.cs`, `BroadcastCamera.cs`, `ReplayDirector.cs`, `IntroDirector.cs`, `TrophyIntroView.cs` and `ReplayBuffer` in `Referee.cs` | Migrate event-driven presentation, camera decisions and replay semantics | Replace Unity rendering/audio and snapshot storage; test event-to-camera selection and replay round trips. Crowd LOD, richer reactions and cinematics are new work. |
 | Quality and UI | `ControlModel.cs` quality model; `QualityDirector.cs`, `BroadcastHUD.cs`, `GameBootstrap.cs` | Browser capability detection, settings and instrumentation | Replace Unity UI/scaling and measure real GPU/frame timing; test device loss and low capability paths. Slice only detects basic WebGPU support. |
@@ -26,13 +26,12 @@ approximations and document any deliberate changes.
 `README.md` and `tools/asset_generator.py` state that project code, procedural
 textures and artwork are original and not extracted. The tracked assets are C#,
 Unity shader source, settings, generated placeholders, the texture generator,
-and a checked-in debug keystore; no third-party model/texture library was found
-in the tracked tree. Unity/URP and other packages in `Packages/manifest.json`, plus nipple.js 0.10.2 (MIT) for the browser joystick, are
+and a checked-in debug keystore; the initial Unity audit found no third-party model/texture library in the tracked tree. The web prototype now includes two CC0 grass maps; see `WEB-SLICE.md` for source and hashes. Unity/URP and other packages in `Packages/manifest.json`, plus nipple.js 0.10.2 (MIT) for the browser joystick, are
 external dependencies with their own terms. These statements are not an
 independent rights audit. **There is no LICENSE or explicit redistribution grant
 in this checkout.** Obtain permission from the rights holders before publishing,
 distributing derivatives or reusing assets outside the authorized project.
-The new slice uses generated geometry and no Unity assets; this does not resolve
+The new slice uses generated geometry and CC0 grass maps, and no Unity assets; this does not resolve
 the repository's licensing status. Do not deploy publicly until permission is
 confirmed. The Vercel configuration is preparation, not a deployment.
 
