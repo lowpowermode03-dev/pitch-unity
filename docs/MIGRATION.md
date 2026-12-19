@@ -14,8 +14,8 @@ approximations and document any deliberate changes.
 | Team tactics and AI | `TeamAI.cs`, formations and team setup in `PlayerAgent.cs`/`MatchEngine.cs`: 4-4-2, 4-3-3, 3-5-2, pressing, marking, support, pass choices and off-ball runs | Port formation anchors, team shape, roles, shared actions and seeded decisions | Reimplement and compare seeded decision and formation traces; test coverage, pass/shoot decisions and offside-aware movement. Adaptive tactics remain new work. |
 | Goalkeepers | `TeamAI.cs` goalkeeper positioning; `MatchEngine.cs` save, claim and distribution | Port line positioning, saves and distribution | Scenario tests for shots, claims and release; The prototype has only basic goalkeeper positioning, not saves or claims. |
 | Rules | `Referee.cs` tackle/card and approximate offside; `MatchEngine.cs` fouls, set pieces and event handling | Preserve current decisions initially; port all restart types | Goal/out classification and simplified automatic throw/corner/goal-kick restarts are implemented; fouls, offside and full restarts are not. Golden tests for tackles, cards, offside-at-pass, penalty areas and restart placement; improve approximation separately. |
-| Controls | `ControlModel.cs` and `Game/TouchControlsUI.cs`: stick, sprint, charge, pass, through, lob, shoot and tackle | Zig consumes explicit input commands; JS translates keyboard/touch | Rebuild browser input and accessible controls; replay input traces at 60 Hz; The prototype has keyboard/mouse and nipple.js touch movement, first-person look, pass and shoot only. |
-| Rendering and stadium | Unity `MatchView.cs`, `StadiumView.cs`, URP shaders and generated geometry/textures | Zig supplies scene data; isolated browser WebGPU bridge and WGSL replace Unity/URP | The prototype draws a first-person basic pitch, faceted ball, procedural multi-part players, goals and tiered stands; full PBR, shadows, detailed grass, stadium and streaming all require implementation and GPU validation. Basic grass texture/normal mapping and directional shading are present but unverified in a browser. |
+| Controls | `ControlModel.cs` and `Game/TouchControlsUI.cs`: stick, sprint, charge, pass, through, lob, shoot and tackle | Zig consumes explicit input commands; JS translates keyboard/touch | Rebuild browser input and accessible controls; replay input traces at 60 Hz; The prototype has keyboard/mouse and nipple.js touch movement, optional first-person look, pass and shoot only. |
+| Rendering and stadium | Unity `MatchView.cs`, `StadiumView.cs`, URP shaders and generated geometry/textures | Zig supplies scene data; isolated browser WebGPU bridge and WGSL replace Unity/URP | The prototype draws a basic sideline-follow or first-person view of a pitch, faceted ball, procedural multi-part players, goals and tiered stands; full PBR, shadows, detailed grass, stadium and streaming all require implementation and GPU validation. Basic grass texture/normal mapping and directional shading are present but unverified in a browser. |
 | Animation | `MatchView.cs` procedural player visuals and states | Animation state, blend, IK and ball-contact sync in a new system | New assets/rigging or procedural approach; verify foot locking, transitions and contacts visually; a rudimentary joint-driven gait, limb bulge and procedural garment deformation exist; there is no scanned motion, skeletal skinning or physical cloth simulation. |
 | Crowd, audio, broadcast | `CrowdRenderer.cs`, `AudioDirector.cs`, `BroadcastCamera.cs`, `ReplayDirector.cs`, `IntroDirector.cs`, `TrophyIntroView.cs` and `ReplayBuffer` in `Referee.cs` | Migrate event-driven presentation, camera decisions and replay semantics | Replace Unity rendering/audio and snapshot storage; test event-to-camera selection and replay round trips. Crowd LOD, richer reactions and cinematics are new work. |
 | Quality and UI | `ControlModel.cs` quality model; `QualityDirector.cs`, `BroadcastHUD.cs`, `GameBootstrap.cs` | Browser capability detection, settings and instrumentation | Replace Unity UI/scaling and measure real GPU/frame timing; test device loss and low capability paths. Slice only detects basic WebGPU support. |
@@ -46,3 +46,14 @@ confirmed. The Vercel configuration is preparation, not a deployment.
 No AAA visual fidelity, mobile performance, or full determinism across platforms
 has been demonstrated. Later milestones require their own build, tests and
 real-browser/device evidence before being marked complete.
+
+## Next concrete milestone
+
+Split immutable stadium/pitch geometry from changing crowd/player/ball geometry
+and upload the static range only when rebuilt; add explicit ABI capacity and
+range tests before further visual complexity. Then port a modular configurable
+match clock and half-time state with side changes, using C# scenarios as a
+reference. The current clock is still a fixed three-minute single period; no
+claim of match-lifecycle parity is justified. Browser rendering must be tested
+on an environment with a working WebGPU browser, and a complete match plus
+physical mobile testing remain outstanding.

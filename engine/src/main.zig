@@ -3,6 +3,7 @@ const Ball = @import("ball.zig").Ball;
 const collision = @import("collision.zig");
 const Player = @import("movement.zig").Player;
 const animation = @import("animation.zig");
+const Camera = @import("camera.zig").Camera;
 const head_data = @embedFile("data/makehuman-head.bin");
 const rules = @import("rules.zig");
 const Vertex = extern struct { x: f32, y: f32, z: f32, r: f32, g: f32, b: f32, material: f32, u: f32, v: f32 };
@@ -29,6 +30,8 @@ var action: u32 = 0;
 var sprint_held: bool = false;
 var cooldown: u32 = 0;
 var kicker: i32 = -1;
+var broadcast_camera = Camera{};
+var camera_mode: u32 = 0; // 0: sideline, 1: first person
 var camera_yaw: f32 = 0;
 var camera_pitch: f32 = -0.28;
 const slots = [11][2]f32{ .{ 0, -48 }, .{ -23, -33 }, .{ -8, -36 }, .{ 8, -36 }, .{ 23, -33 }, .{ -22, -15 }, .{ -7, -18 }, .{ 7, -18 }, .{ 22, -15 }, .{ -9, -4 }, .{ 9, -4 } };
@@ -429,7 +432,7 @@ fn scene() void {
     var detailed: ?usize = null;
     var best_distance: f32 = 25;
     for (players, 0..) |p, i| {
-        if (i == selected) continue;
+        if (i == selected and camera_mode == 1) continue;
         const d = length(p.x - players[selected].x, p.z - players[selected].z);
         if (d < best_distance) {
             best_distance = d;
@@ -437,7 +440,7 @@ fn scene() void {
         }
     }
     for (players, 0..) |p, i| {
-        if (i != selected) figure(p, i, detailed != null and detailed.? == i);
+        if (i != selected or camera_mode == 0) figure(p, i, detailed != null and detailed.? == i);
     }
     ball_mesh(ball.position.x, @max(0.11, ball.position.y), ball.position.z);
 }
@@ -455,6 +458,8 @@ export fn engine_reset() void {
     kicker = -1;
     sprint_held = false;
     setup(true);
+    camera_mode = 0;
+    broadcast_camera.reset(players[selected].z, ball.position.z);
     scene();
 }
 export fn engine_input(x: f32, z: f32, buttons: u32) void {
@@ -469,20 +474,30 @@ export fn engine_look(yaw: f32, pitch: f32) void {
         camera_pitch = clamp(pitch, -1.1, 0.8);
     }
 }
+export fn engine_set_camera_mode(mode: u32) void {
+    camera_mode = if (mode == 1) 1 else 0;
+    scene();
+}
+export fn engine_camera_mode() u32 {
+    return camera_mode;
+}
+export fn engine_camera_y() f32 {
+    return if (camera_mode == 0) 26 else 1.6;
+}
 export fn engine_stamina() f32 {
     return players[selected].stamina;
 }
 export fn engine_camera_x() f32 {
-    return players[selected].x;
+    return if (camera_mode == 0) -38 else players[selected].x;
 }
 export fn engine_camera_z() f32 {
-    return players[selected].z;
+    return if (camera_mode == 0) broadcast_camera.follow_z else players[selected].z;
 }
 export fn engine_camera_yaw() f32 {
-    return camera_yaw;
+    return if (camera_mode == 0) std.math.pi / 2.0 else camera_yaw;
 }
 export fn engine_camera_pitch() f32 {
-    return camera_pitch;
+    return if (camera_mode == 0) -0.57 else camera_pitch;
 }
 fn resolve_players() void {
     for (0..6) |_| for (0..22) |i| for (i + 1..22) |j| {
@@ -561,8 +576,8 @@ export fn engine_step() void {
     const away_chaser = nearest(12, 22);
     for (0..22) |i| {
         if (i == selected) {
-            const wx = input_x * @cos(camera_yaw) + input_z * @sin(camera_yaw);
-            const wz = -input_x * @sin(camera_yaw) + input_z * @cos(camera_yaw);
+            const wx = if (camera_mode == 0) input_z else input_x * @cos(camera_yaw) + input_z * @sin(camera_yaw);
+            const wz = if (camera_mode == 0) -input_x else -input_x * @sin(camera_yaw) + input_z * @cos(camera_yaw);
             players[i].manual(wx, wz, sprint_held);
         } else if (@as(i32, @intCast(i)) == carrier) {
             const dir: f32 = if (i < 11) 1 else -1;
@@ -580,8 +595,8 @@ export fn engine_step() void {
     if (carrier >= 0) {
         const i: usize = @intCast(carrier);
         const dir: f32 = if (i < 11) 1 else -1;
-        ball.position.x = players[i].x + (if (i == selected) @sin(camera_yaw) * 0.8 else 0);
-        ball.position.z = players[i].z + (if (i == selected) @cos(camera_yaw) * 0.8 else dir * 0.8);
+        ball.position.x = players[i].x + (if (i == selected and camera_mode == 1) @sin(camera_yaw) * 0.8 else 0);
+        ball.position.z = players[i].z + (if (i == selected and camera_mode == 1) @cos(camera_yaw) * 0.8 else dir * 0.8);
         ball.position.y = 0.11;
         last_touch = if (i < 11) .home else .away;
         // A carried ball that meets another player's body is knocked free.
@@ -603,7 +618,7 @@ export fn engine_step() void {
                 break;
             }
         }
-        if (carrier >= 0 and i == selected and action & 2 != 0) kick(@sin(camera_yaw), @cos(camera_yaw), 30) else if (carrier >= 0 and i == selected and action & 1 != 0) pass(i) else if (carrier >= 0 and i >= 11 and cooldown == 0) {
+        if (carrier >= 0 and i == selected and action & 2 != 0) kick(if (camera_mode == 0) 0 else @sin(camera_yaw), if (camera_mode == 0) 1 else @cos(camera_yaw), 30) else if (carrier >= 0 and i == selected and action & 1 != 0) pass(i) else if (carrier >= 0 and i >= 11 and cooldown == 0) {
             if (ball.position.z < -27) kick(-ball.position.x, -52.5 - ball.position.z, 27) else if (ticks % 150 == 0) pass(i);
         }
         if (carrier >= 0 and cooldown == 0) {
@@ -661,6 +676,7 @@ export fn engine_step() void {
         }
     }
     action = 0;
+    broadcast_camera.step(players[selected].z, ball.position.z);
     scene();
 }
 export fn engine_ticks() u32 {
@@ -691,17 +707,17 @@ export fn engine_vertex_stride() u32 {
     return @sizeOf(Vertex);
 }
 export fn engine_api_version() u32 {
-    return 6;
+    return 7;
 }
 test "match state resets and fixed ticks advance" {
     engine_reset();
     try std.testing.expectEqual(@as(u32, 0), engine_ticks());
     try std.testing.expect(count > 0 and count < max_vertices);
-    const x = players[10].x;
+    const z = players[10].z;
     engine_input(1, 0, 0);
     for (0..60) |_| engine_step();
     try std.testing.expectEqual(@as(u32, 60), engine_ticks());
-    try std.testing.expect(players[selected].x != x or selected != 10);
+    try std.testing.expect(players[selected].z != z or selected != 10);
     engine_reset();
     try std.testing.expectEqual(@as(u32, 0), home_score);
     try std.testing.expectEqual(@as(u32, 0), engine_ticks());
@@ -777,6 +793,7 @@ test "players are separated on contact" {
 test "camera stays on controlled player and view is bounded" {
     engine_reset();
     const original = selected;
+    engine_set_camera_mode(1);
     engine_look(0.5, -4);
     engine_step();
     try std.testing.expectEqual(original, selected);
