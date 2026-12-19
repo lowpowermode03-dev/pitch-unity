@@ -11,10 +11,11 @@ const shader = device.createShaderModule({ code: await readFile('renderer/shader
 const info = await shader.getCompilationInfo();
 for (const message of info.messages) console.log(`${message.type}: ${message.message}`);
 if (info.messages.some(message => message.type === 'error')) throw new Error('WGSL compilation failed');
-await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 28, attributes: [
+await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vertex_main', buffers: [{ arrayStride: 36, attributes: [
   { shaderLocation: 0, offset: 0, format: 'float32x3' },
   { shaderLocation: 1, offset: 12, format: 'float32x3' },
-  { shaderLocation: 2, offset: 24, format: 'float32' }
+  { shaderLocation: 2, offset: 24, format: 'float32' },
+  { shaderLocation: 3, offset: 28, format: 'float32x2' }
 ] }] }, fragment: { module: shader, entryPoint: 'fragment_main', targets: [{ format: 'bgra8unorm' }] }, primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
 console.log('Dawn null-backend WGSL and pipeline validation passed (no rendering).');
 device.destroy();
