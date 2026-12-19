@@ -15,11 +15,13 @@ compiler package is Zig **0.13.0 for Linux x86-64**; other platforms need the
 same compiler and an adapted path in the scripts.
 
 The FIFA Online 26 name is a requested prototype title; this project is not
-affiliated with or endorsed by FIFA. The camera is attached to one blue player
-in first person. The scoreboard uses
+affiliated with or endorsed by FIFA. A basic sideline tracking camera is the default; the TV/1P button switches
+to the original first-person view attached to the controlled player. The scoreboard uses
 the geographical team names France and Spain; it is not an official team or
 licensed roster, and the kits and generic faces are not authentic likenesses. Move with WASD or
-arrow keys; click the field for mouse look (Escape releases pointer lock). Hold Shift to sprint. Space/P passes and X/K shoots in the facing direction. On touch-capable devices, drag in
+arrow keys relative to the sideline view; in first-person mode click the field
+for mouse look (Escape releases pointer lock). Hold Shift to sprint. Space/P passes
+and X/K shoots toward the opposing end in TV mode, or the facing direction in first person. On touch-capable devices, drag in
 the lower-left area to create the nipple.js joystick, drag elsewhere to look and
 use the on-screen sprint, pass and shoot buttons. The in-game sound button
 mutes the short goal cheer; browser autoplay policies may require interaction first. Hybrid devices retain mouse and keyboard
@@ -51,14 +53,15 @@ unversioned assets. No server-side simulation or SPA routing is needed. Deployme
 has not been performed; confirm redistribution permissions first. Future large
 assets need versioned storage rather than being committed to Git.
 
-## WASM ABI v6
+## WASM ABI v7
 
 `wasm32-freestanding`, no imports, exported linear `memory`; little-endian.
-`engine_api_version() -> u32` returns 6. `engine_reset()` resets the match;
+`engine_api_version() -> u32` returns 7. `engine_reset()` resets the match;
 `engine_input(x: f32, z: f32, buttons: u32)` sets movement in [-1,1] and queues
 pass (bit 0) / shoot (bit 1) actions and a held sprint flag (bit 2); actions are consumed on the next step, while the sprint flag remains until the next input call.
 `engine_look(yaw, pitch)` sets view angles in radians; the pitch is clamped.
-`engine_camera_x()`, `engine_camera_z()`, `engine_camera_yaw()` and
+`engine_set_camera_mode(u32)` selects sideline (0) or first person (1);
+`engine_camera_mode()` returns the mode. `engine_camera_x()`, `engine_camera_y()`, `engine_camera_z()`, `engine_camera_yaw()` and
 `engine_camera_pitch()` return the camera state as f32; `engine_stamina()` returns the controlled player’s stamina from 0 to 100. Movement input is
 relative to camera heading. `engine_step()` advances one 1/60-second tick, up to 180 seconds;
 `engine_ticks()`, `engine_home_score()` and `engine_away_score()` return u32.
@@ -70,7 +73,7 @@ goal, 3/4 home/away throw, 5/6 home/away corner, 7/8 home/away goal kick);
 triangle-list count (maximum 65536), and `engine_vertex_stride()` 36 bytes. A
 vertex is nine f32 values: x, y, z in metres, linear RGB, a material ID
 (0 = coloured geometry, 1 = grass, 2 = stadium, 3 = skin), then two UV coordinates. Engine-owned vertex data
-is valid until the next step/reset; reacquire the pointer and memory buffer after
+is valid until the next step/reset/camera-mode change; reacquire the pointer and memory buffer after
 calls. The bridge copies the active range into a reusable GPU buffer. The host
 caps elapsed time at 100 ms, intentionally dropping excess wall time after a
 pause; this is not a network lockstep policy. The shader uses a perspective camera and is not PBR.
@@ -142,3 +145,22 @@ separately AGPL; none of that code is imported. The extracted, clustered head is
 1,884 triangles and uses the existing generic skin-detail photo, not MakeHuman
 face textures or a real player's likeness. Rights in the rest of this project
 remain unresolved.
+
+### Overhaul pass — 2026-12-18
+
+The sideline camera is fixed-step smoothed and follows a weighted ball/player
+position; it is not a broadcast director or replay system. The selected player
+is rendered in this mode. WASM ABI changed from 6 to 7. The reset scene contains
+63,330 vertices, leaving little room in the 65,536-vertex buffer. The entire
+scene is still rebuilt and uploaded, so a static/dynamic buffer split is a
+priority before adding geometry. The 0.13.0 compiler remains pinned: the
+available `@ryoppippi/zig-linux-x64` registry latest inspected was a 0.14.0
+development build, not a stable upgrade candidate. A current stable compiler
+should be evaluated using an appropriately pinned distribution in a separate
+validated change.
+
+Validation: `npm test` passed 22 Zig tests and Node/WASM checks;
+`node scripts/test-shader.mjs` passed Dawn null-backend validation. No browser
+or physical mobile/GPU test was possible in this environment: the earlier
+Chromium launch lacked NSS/NSPR libraries and no browser executable is present.
+Camera framing, inputs, performance, and actual rendering remain unverified.
